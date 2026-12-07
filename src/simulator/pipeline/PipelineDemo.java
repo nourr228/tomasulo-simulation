@@ -1,7 +1,5 @@
 package simulator.pipeline;
 
-import java.util.Random;
-
 import simulator.memory.DataCache;
 import simulator.memory.MemoryConfig;
 import simulator.memory.MemorySystem;
@@ -39,7 +37,7 @@ public class PipelineDemo {
         // 1 load buffer and 1 store buffer (the pipeline uses one at a time).
         MemoryConfig memoryConfig = new MemoryConfig(256, 32, 8, 1, 3, 1, 1);
         MemorySystem memory = new MemorySystem(memoryConfig);
-        fillMemoryWithRandomValues(memory, memoryConfig.memorySizeBytes());
+        loadInitialMemory(memory);
 
         RegisterFile registers = new RegisterFile();
         registers.setFloat(4, 2.0);
@@ -58,15 +56,16 @@ public class PipelineDemo {
 
         printRegisters(registers);
         printCache(memory);
-        printMemory(memory, 0, 48);
+        printMemory(memory, 0, 80);
     }
 
-    /** Fills memory with random doubles from 1 to 10 (one value every 8 bytes). The cache stays empty. */
-    public static void fillMemoryWithRandomValues(MemorySystem memory, int sizeBytes) {
-        Random random = new Random(7);   // fixed seed so every run gives the same values
-        for (int address = 0; address + 8 <= sizeBytes; address += 8) {
-            int value = 1 + random.nextInt(10);
-            memory.preload(address, MemoryValue.ofDouble(value));
+    /** The 10 doubles the clarifications put in the first 80 bytes of memory (8 bytes each). */
+    public static final double[] INITIAL_MEMORY = {4.00, 2.00, 3.00, 6.00, 5.00, 10.00, 7.00, 8.00, 9.00, 9.00};
+
+    /** Stores INITIAL_MEMORY at addresses 0, 8, 16, ..., 72. The rest of memory is 0; the cache stays empty. */
+    public static void loadInitialMemory(MemorySystem memory) {
+        for (int i = 0; i < INITIAL_MEMORY.length; i++) {
+            memory.preload(i * 8, MemoryValue.ofDouble(INITIAL_MEMORY[i]));
         }
     }
 

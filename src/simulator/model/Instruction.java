@@ -3,6 +3,7 @@ package simulator.model;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -43,10 +44,19 @@ public final class Instruction {
     private final int index;          // position in the program, starting from 0
     private final int lineNumber;     // line in the file, starting from 1
     private final String sourceText;  // the line as written, without label and comment
+    private final String mnemonic;    // the name as written, in upper case, e.g. "DADDIU" (opcode is ADDI)
 
     private Instruction(Opcode opcode, Register destination, Register source1, Register source2,
                         long immediate, int offset, String branchLabel, int branchTarget,
                         int index, int lineNumber, String sourceText) {
+        this(opcode, destination, source1, source2, immediate, offset, branchLabel, branchTarget,
+                index, lineNumber, sourceText, opcode.mnemonic());
+    }
+
+    private Instruction(Opcode opcode, Register destination, Register source1, Register source2,
+                        long immediate, int offset, String branchLabel, int branchTarget,
+                        int index, int lineNumber, String sourceText, String mnemonic) {
+        this.mnemonic = mnemonic;
         this.opcode = Objects.requireNonNull(opcode, "opcode");
         this.destination = destination;
         this.source1 = source1;
@@ -143,7 +153,20 @@ public final class Instruction {
             throw new IllegalArgumentException("branch target must be >= 0, got " + target);
         }
         return new Instruction(opcode, destination, source1, source2, immediate, offset,
-                branchLabel, target, index, lineNumber, sourceText);
+                branchLabel, target, index, lineNumber, sourceText, mnemonic);
+    }
+
+    /**
+     * Returns a copy that shows the instruction name as the user wrote it, e.g. "DADDIU" instead of
+     * "ADDI", or "ADD" instead of "ADD.D". The name must mean this same instruction.
+     */
+    public Instruction withWrittenMnemonic(String written) {
+        String name = written == null ? "" : written.trim().toUpperCase(Locale.ROOT);
+        if (Opcode.fromMnemonic(name) != opcode && Opcode.fromMnemonic(name + ".D") != opcode) {
+            throw new IllegalArgumentException("'" + written + "' is not a name for " + opcode);
+        }
+        return new Instruction(opcode, destination, source1, source2, immediate, offset,
+                branchLabel, branchTarget, index, lineNumber, sourceText, name);
     }
 
     private static void requireFormat(Opcode op, Opcode.Format expected) {
@@ -173,6 +196,14 @@ public final class Instruction {
 
     public Opcode getOpcode() {
         return opcode;
+    }
+
+    /**
+     * The instruction name as the user wrote it, in upper case (e.g. "DADDIU", "ADD").
+     * Use getOpcode() for what the instruction does; this is only for display.
+     */
+    public String getMnemonic() {
+        return mnemonic;
     }
 
     public Opcode.Format getFormat() {
@@ -305,10 +336,13 @@ public final class Instruction {
         }
     }
 
-    /** The instruction in a clean, standard form, e.g. "L.D F0, 8(R1)". Handy for the GUI. */
+    /**
+     * The instruction in a clean, standard form, e.g. "L.D F0, 8(R1)". Handy for the GUI.
+     * The name is the one the user wrote (e.g. "DADDIU R1, R2, #3" stays DADDIU).
+     */
     @Override
     public String toString() {
-        String m = opcode.mnemonic();
+        String m = mnemonic;
         return switch (opcode.format()) {
             case FP_ARITHMETIC -> m + " " + destination + ", " + source1 + ", " + source2;
             case INTEGER_IMMEDIATE -> m + " " + destination + ", " + source1 + ", #" + immediate;

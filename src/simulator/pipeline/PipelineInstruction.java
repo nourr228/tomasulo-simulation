@@ -24,8 +24,8 @@ public class PipelineInstruction {
     public static final String DONE = "DONE";
     public static final String FLUSHED = "FLUSHED";
 
-    /** Label used in the timing table when the instruction is stalled. */
-    public static final String STALL = "-";
+    /** Label used in the timing table when the instruction is stalled (as in the lecture tables). */
+    public static final String STALL = "Stall";
 
     // ---------- Fixed information ----------
     final long sequence;            // 0, 1, 2, ... in fetch order (unique per fetch)
@@ -69,7 +69,7 @@ public class PipelineInstruction {
 
     // ---------- Getters used by the GUI ----------
 
-    /** What the instruction did in this cycle ("IF", "EX2", "-", ...) or "" if it was not in the pipeline. */
+    /** What the instruction did in this cycle ("IF", "EX", "M3", "A1", "Stall", ...) or "" if it was not in the pipeline. */
     public String getLabel(int cycle) {
         String label = timeline.get(cycle);
         return label == null ? "" : label;

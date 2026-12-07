@@ -9,12 +9,12 @@ time: either this one or Tomasulo (M1). Each run needs its own `MemorySystem` an
 
 | File | Responsibility |
 | --- | --- |
-| `PipelineConfig.java` | User latencies: FP ADD/SUB, MUL (FP and integer), DIV (FP and integer), other integer instructions. |
+| `PipelineConfig.java` | User latencies for every instruction type: FP ADD/SUB, MUL (FP and integer), DIV (FP and integer), other integer instructions, loads, stores, branches. |
 | `RegisterFile.java` | 32 integer registers (long) and 32 FP registers (double). R0 is always 0. |
 | `PipelineInstruction.java` | One fetched instruction: its stage, values, and its row in the timing table. |
 | `RegularPipeline.java` | The engine. `step()` simulates one cycle and `run(max)` runs to the end. |
 | `PipelineDemo.java` | Runs the project's example loop and prints the table, registers, cache, and memory. |
-| `tests/simulator/pipeline/RegularPipelineTest.java` | Timing checks, including Practice Assignment 7 (a). |
+| `tests/simulator/pipeline/RegularPipelineTest.java` | Timing checks, including Practice Assignment 7 (a), the predictor state diagram, and user latencies. |
 
 ## How to use it (M6 GUI)
 
@@ -22,10 +22,11 @@ time: either this one or Tomasulo (M1). Each run needs its own `MemorySystem` an
 Program program = new InstructionParser().parseFile(path);
 MemorySystem memory = new MemorySystem(memoryConfig);       // preload memory before running
 RegisterFile registers = new RegisterFile();                // preload registers if needed
-RegularPipeline pipeline = new RegularPipeline(program, new PipelineConfig(2, 4, 10, 1), registers, memory);
+// latencies: ADD/SUB, MUL, DIV, other integer, load, store, branch
+RegularPipeline pipeline = new RegularPipeline(program, new PipelineConfig(2, 4, 10, 1, 1, 1, 1), registers, memory);
 
 pipeline.step();                       // one cycle (use run(1000) to go to the end)
-pipeline.getRows();                    // timing table rows; row.getLabel(cycle) gives "IF", "EX2", "-", ...
+pipeline.getRows();                    // timing table rows; row.getLabel(cycle) gives "IF", "M3", "Stall", ...
 pipeline.getRegisters();               // register files
 pipeline.getMemory().getCacheLines();  // cache content
 pipeline.getMemory().getMemoryBytes(address, 8);
@@ -33,11 +34,16 @@ pipeline.getMemory().getMemoryBytes(address, 8);
 
 ## Timing rules
 
-- **Stages.** Every instruction goes IF, ID, EX, MEM, WB. Table labels: `EX` for a 1-cycle EX, or
-  `EX1`, `EX2`, ... otherwise. `-` means a stall.
-- **EX latency.** FP instructions and integer ALU instructions use the user latencies. `DMUL` uses the
-  multiply latency and `DDIV` the divide latency, since the multiplier and divider are shared (lecture slide 81). Loads, stores, and branches
-  spend 1 cycle in EX (address calculation).
+- **Stages.** Every instruction goes IF, ID, EX, MEM, WB. EX labels follow the lecture (slides 84-85):
+  `A1, A2, ...` in the FP adder, `M1, M2, ...` in the multiplier, `D1, D2, ...` in the divider, and in the
+  integer unit `EX` for one cycle or `EX1, EX2, ...` otherwise. `Stall` means the instruction waited.
+- **EX latency.** The project lets the user enter the execution latency of each instruction type, so
+  every type has its own latency in `PipelineConfig`: FP add/sub, multiply, divide, other integer
+  instructions, loads, stores, and branches. `DMUL` uses the multiply latency and `DDIV` the divide
+  latency, since the multiplier and divider are shared (lecture slide 81). For loads and stores EX is
+  the address calculation; the cache time is added in MEM. The short constructor
+  `PipelineConfig(addSub, mul, div, integer)` uses 1 cycle for loads, stores and branches, as in the
+  lecture's integer unit.
 - **Functional units.** These are INT, FP ADD, MUL (FP and integer), and DIV (FP and integer). All are pipelined (DIV.D too),
   so a new instruction can enter a unit every cycle.
 - **MEM.** Loads and stores access the M2 data cache, so MEM takes the hit latency, plus the miss
@@ -55,21 +61,42 @@ pipeline.getMemory().getMemoryBytes(address, 8);
 
 ## Branches
 
-- There is one 2-bit counter, which starts at `11` (strongly taken), as stated in the clarifications.
+There are two prediction modes (`RegularPipeline.BranchPrediction`), chosen with the 5-argument
+constructor. `Main.BRANCH_PREDICTION` selects the mode for a run:
+
+- `PREDICT_NOT_TAKEN`: every branch is predicted not taken, so fetch always continues with the next
+  instruction. The outcome is known at the end of ID. A taken branch flushes the one instruction
+  fetched during its ID, and the target is fetched in the next cycle (1 cycle penalty). A not-taken
+  branch costs nothing. The 2-bit bits are not used.
+- `TWO_BIT_DYNAMIC` (the default of the 4-argument constructor): the 2-bit predictor described below.
+
+- There is one set of 2-bit prediction bits, which starts at `11`, as stated in the clarifications.
   It predicts taken in states `10` and `11`.
 - The prediction is made when the branch is fetched (IF). If the prediction is taken, the next fetch
   comes from the branch target.
 - The branch compares its registers in ID, using forwarding. If an operand is not ready, the branch
   waits in IF, as in Practice Assignment 2 (C). The outcome is known at the end of ID.
-- The counter is then updated using the standard 2-bit state diagram.
+- The bits are then updated using the lecture's 2-bit state diagram (slide 78). It is not a plain
+  counter:
+
+  | Bits | Taken | Not taken |
+  | --- | --- | --- |
+  | `11` (predict taken) | `11` | `10` |
+  | `10` (predict taken) | `11` | `00` |
+  | `01` (predict not taken) | `11` | `00` |
+  | `00` (predict not taken) | `01` | `00` |
+- A branch with a latency above 1 is still resolved in ID; its latency only sets how long it uses the
+  integer unit in EX.
 - **Wrong prediction:** the one instruction fetched in the branch's ID cycle is flushed (it is shown
   in the table with the note "flushed"). The correct instruction is fetched in the next cycle, so the
   penalty is 1 cycle.
 
-Note: M4's `BranchPredictor` starts at `01`. The pipeline keeps its own counter so it can start at `11`.
+Note: M4's `BranchPredictor` starts at `01` and uses a plain saturating counter. The pipeline keeps its
+own prediction bits so it can start at `11` and follow the lecture's diagram.
 
 ## Memory and cache
 
 The M2 module provides a fully associative cache with LRU replacement, write-through, and
 write-allocate. The cache starts empty. Memory is byte-addressed and big-endian.
-`PipelineDemo.fillMemoryWithRandomValues` stores random doubles from 1 to 10 every 8 bytes.
+`PipelineDemo.loadInitialMemory` stores the clarifications' values 4, 2, 3, 6, 5, 10, 7, 8, 9, 9 as
+doubles in bytes 0-79 (8 bytes each).

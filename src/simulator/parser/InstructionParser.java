@@ -31,7 +31,7 @@ import simulator.model.Register;
  *  - Labels: "LOOP:" on its own line, or in front of an instruction ("LOOP: L.D F0, 0(R1)").
  *    A label points to the next instruction. Upper/lower case doesn't matter, and a branch may
  *    use a label that's defined further down the file.
- *  - Numbers: "#8", "#-8", "#0x10" (the # is optional). They must fit in 16 bits (-32768 to 32767).
+ *  - Numbers: "#8", "#-8", "#0x10", "# 8" (the # is optional). They must fit in 16 bits (-32768 to 32767).
  *  - Memory operands: "offset(base)", e.g. "8(R1)", "-8(R2)" or "(R3)" (offset 0).
  *  - Comments: everything after ";" or "//". Also after "#", unless the "#" is an immediate
  *    (followed by a number, or right after a comma), so "#8" is a number but "# add one" is a comment.
@@ -115,7 +115,8 @@ public final class InstructionParser {
             source = "";
         }
         // Some Windows editors put an invisible marker (BOM) at the start of the file. Drop it.
-        if (source.startsWith("﻿")) {
+        // Written as an escape (not the character itself) so it works whatever encoding javac uses.
+        if (source.startsWith("\uFEFF")) {
             source = source.substring(1);
         }
 
@@ -209,8 +210,9 @@ public final class InstructionParser {
         }
         checkOperandCount(op, ops);
 
+        Instruction parsed;
         try {
-            return switch (op.format()) {
+            parsed = switch (op.format()) {
                 case FP_ARITHMETIC -> Instruction.fpArithmetic(op,
                         parseRegister(ops.get(0), Register.Type.FLOATING),
                         parseRegister(ops.get(1), Register.Type.FLOATING),
@@ -254,6 +256,8 @@ public final class InstructionParser {
             // Add a hint for the common LD-vs-L.D mix-up.
             throw new IllegalArgumentException(e.getMessage() + loadStoreHint(op, ops.get(0)), e);
         }
+        // Keep the name the user wrote (e.g. DADDIU, not ADDI) so the GUI and tables match the code file.
+        return parsed.withWrittenMnemonic(mnemonic);
     }
 
     // =====================================================================
@@ -277,6 +281,8 @@ public final class InstructionParser {
             return tokens;
         }
         text = text.replaceAll("\\s*\\(\\s*", "(").replaceAll("\\s*\\)", ")");
+        // "# 8" (a space after the #) means the immediate #8.
+        text = text.replaceAll("#\\s+", "#");
         for (String piece : text.split(",", -1)) {
             String p = piece.trim();
             if (p.isEmpty()) {
@@ -424,9 +430,11 @@ public final class InstructionParser {
 
     /**
      * Cuts the comment off a line. ";" and "//" always start a comment.
-     * "#" starts a comment unless it's an immediate: followed by a number ("#8"), or written
-     * right after a comma, where an operand belongs ("ADDI R1, R2, #abc" is a bad immediate,
-     * not a comment, so the user gets a clear error).
+     * "#" starts a comment unless it's an immediate. It is an immediate when:
+     *  - it is written right after a comma, where an operand belongs ("ADDI R1, R2, #8", and also
+     *    "ADDI R1, R2, #abc", which is a bad immediate, not a comment, so the user gets a clear error), or
+     *  - it is followed by a whole number that ends the operand ("ADDI R1 R2 #8", "#8(R1)").
+     * So in "ADDI R1, R1, #8 #8 times" the second "#" starts a comment ("8 times" is not a number).
      */
     static String stripComment(String line) {
         for (int i = 0; i < line.length(); i++) {
@@ -437,7 +445,7 @@ public final class InstructionParser {
             if (c == '/' && i + 1 < line.length() && line.charAt(i + 1) == '/') {
                 return line.substring(0, i);
             }
-            if (c == '#' && !isNumberAt(line, i + 1) && !comesAfterComma(line, i)) {
+            if (c == '#' && !comesAfterComma(line, i) && !isWholeNumberAt(line, i + 1)) {
                 return line.substring(0, i);
             }
         }
@@ -453,11 +461,35 @@ public final class InstructionParser {
         return false;
     }
 
-    private static boolean isNumberAt(String line, int pos) {
+    /**
+     * True if a number ("8", "-8", "0x10") starts at pos and the operand ends right after it:
+     * at the end of the line, or before a comma, a "(", or another comment.
+     */
+    private static boolean isWholeNumberAt(String line, int pos) {
         if (pos < line.length() && (line.charAt(pos) == '-' || line.charAt(pos) == '+')) {
             pos++;
         }
-        return pos < line.length() && Character.isDigit(line.charAt(pos));
+        if (pos >= line.length() || !Character.isDigit(line.charAt(pos))) {
+            return false;
+        }
+        boolean hex = line.charAt(pos) == '0' && pos + 1 < line.length()
+                && Character.toLowerCase(line.charAt(pos + 1)) == 'x';
+        if (hex) {
+            pos += 2;
+        }
+        while (pos < line.length() && (hex ? Character.digit(line.charAt(pos), 16) >= 0
+                : Character.isDigit(line.charAt(pos)))) {
+            pos++;
+        }
+        while (pos < line.length() && Character.isWhitespace(line.charAt(pos))) {
+            pos++;
+        }
+        if (pos >= line.length()) {
+            return true;
+        }
+        char next = line.charAt(pos);
+        return next == ',' || next == '(' || next == ';' || next == '#'
+                || (next == '/' && pos + 1 < line.length() && line.charAt(pos + 1) == '/');
     }
 
     private static String wrongRegisterMessage(Register.Type expected, String token) {

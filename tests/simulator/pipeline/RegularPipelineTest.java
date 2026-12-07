@@ -26,6 +26,10 @@ public class RegularPipelineTest {
         andAndOr();
         parserSpellingsAndErrors();
         practiceAssignment7IntegerVersion();
+        predictorFollowsLectureDiagram();
+        predictorStateTable();
+        loadStoreAndBranchLatencies();
+        predictNotTakenMode();
         System.out.println("PASS Module 5: " + checks + " checks");
     }
 
@@ -40,12 +44,12 @@ public class RegularPipelineTest {
                 ADD.D F5, F5, F11
                 """, new PipelineConfig(4, 6, 10, 1), 1, 0);
 
-        row(p, 0, 1, "IF ID EX1 EX2 EX3 EX4 EX5 EX6 MEM WB");
-        row(p, 1, 2, "IF ID - - - - - EX1 EX2 EX3 EX4 MEM WB");
-        row(p, 2, 3, "IF - - - - - ID EX1 EX2 EX3 EX4 MEM WB");
-        row(p, 3, 9, "IF ID EX1 EX2 EX3 EX4 MEM WB");
-        row(p, 4, 10, "IF ID - - - EX1 EX2 EX3 EX4 EX5 EX6 MEM WB");
-        row(p, 5, 11, "IF - - - ID - - - - - EX1 EX2 EX3 EX4 MEM WB");
+        row(p, 0, 1, "IF ID M1 M2 M3 M4 M5 M6 MEM WB");
+        row(p, 1, 2, "IF ID Stall Stall Stall Stall Stall A1 A2 A3 A4 MEM WB");
+        row(p, 2, 3, "IF Stall Stall Stall Stall Stall ID A1 A2 A3 A4 MEM WB");
+        row(p, 3, 9, "IF ID A1 A2 A3 A4 MEM WB");
+        row(p, 4, 10, "IF ID Stall Stall Stall M1 M2 M3 M4 M5 M6 MEM WB");
+        row(p, 5, 11, "IF Stall Stall Stall ID Stall Stall Stall Stall Stall A1 A2 A3 A4 MEM WB");
         equal(26, p.getCycle());
     }
 
@@ -56,7 +60,7 @@ public class RegularPipelineTest {
                 ADD.D F2, F0, F0
                 """, new PipelineConfig(1, 1, 1, 1), 1, 0);
         row(p, 0, 1, "IF ID EX MEM WB");
-        row(p, 1, 2, "IF ID - EX MEM WB");
+        row(p, 1, 2, "IF ID Stall A1 MEM WB");   // FP adder, 1 cycle
         equal(4.0, p.getRegisters().getFloat(2));   // memory[0] holds 2.0
     }
 
@@ -67,7 +71,7 @@ public class RegularPipelineTest {
                 L.D F2, 0(R0)
                 """, new PipelineConfig(1, 1, 1, 1), 2, 3);
         row(p, 0, 1, "IF ID EX MEM MEM MEM MEM MEM WB");
-        row(p, 1, 2, "IF ID EX - - - - MEM MEM WB");
+        row(p, 1, 2, "IF ID EX Stall Stall Stall Stall MEM MEM WB");
         equal("cache miss", p.getRows().get(0).getNote());
         equal("cache hit", p.getRows().get(1).getNote());
     }
@@ -78,8 +82,8 @@ public class RegularPipelineTest {
                 ADD.D F2, F0, F0
                 ADDI R1, R0, #1
                 """, new PipelineConfig(2, 1, 1, 1), 1, 0);
-        row(p, 0, 1, "IF ID EX1 EX2 MEM WB");
-        row(p, 1, 2, "IF ID EX - MEM WB");
+        row(p, 0, 1, "IF ID A1 A2 MEM WB");
+        row(p, 1, 2, "IF ID EX Stall MEM WB");
     }
 
     /** A younger write to the same register waits, so the final value is the younger one. */
@@ -91,8 +95,8 @@ public class RegularPipelineTest {
                 DIV.D F2, F0, F0
                 ADD.D F2, F4, F4
                 """, new PipelineConfig(2, 1, 5, 1), 1, 0, registers);
-        row(p, 0, 1, "IF ID EX1 EX2 EX3 EX4 EX5 MEM WB");
-        row(p, 1, 2, "IF ID - - - - EX1 EX2 MEM WB");
+        row(p, 0, 1, "IF ID D1 D2 D3 D4 D5 MEM WB");
+        row(p, 1, 2, "IF ID Stall Stall Stall Stall A1 A2 MEM WB");
         equal(6.0, registers.getFloat(2));
     }
 
@@ -116,7 +120,7 @@ public class RegularPipelineTest {
         equal(5L, p.getRegisters().getInt(2));
         equal(1, p.getMispredictions());
         equal("10", p.getPredictionBits());
-        row(p, 1, 2, "IF - ID EX MEM WB");   // waits for R1 (forwarded after ADDI's EX)
+        row(p, 1, 2, "IF Stall ID EX MEM WB");   // waits for R1 (forwarded after ADDI's EX)
         row(p, 2, 5, "IF ID EX MEM WB");     // fetched the cycle after the branch was resolved
     }
 
@@ -164,7 +168,9 @@ public class RegularPipelineTest {
         equal(10L, registers.getInt(4));   // uses R1 forwarded from DADD
         equal(20L, registers.getInt(5));
         equal(-6L, registers.getInt(6));
-        equal("DADD R5, R4, R4", p.getRows().get(2).getInstruction().toString());
+        // DADDU runs as DADD but is shown the way it was written.
+        equal(Opcode.DADD, p.getRows().get(2).getInstruction().getOpcode());
+        equal("DADDU R5, R4, R4", p.getRows().get(2).getInstruction().toString());
         row(p, 1, 2, "IF ID EX MEM WB");   // forwarding: no stall
     }
 
@@ -185,11 +191,11 @@ public class RegularPipelineTest {
         p.run(5000);
 
         row(p, 0, 1, "IF ID EX MEM WB");
-        row(p, 1, 2, "IF ID - EX MEM WB");     // waits for the loaded R1 (after MEM)
-        row(p, 2, 3, "IF - ID EX MEM WB");
+        row(p, 1, 2, "IF ID Stall EX MEM WB");     // waits for the loaded R1 (after MEM)
+        row(p, 2, 3, "IF Stall ID EX MEM WB");
         row(p, 3, 5, "IF ID EX MEM WB");
         row(p, 4, 6, "IF ID EX MEM WB");
-        row(p, 5, 7, "IF - ID EX MEM WB");     // BNEZ waits for R4 from DSUB's EX
+        row(p, 5, 7, "IF Stall ID EX MEM WB");     // BNEZ waits for R4 from DSUB's EX
         equal(396L, registers.getInt(2));
         equal(0L, registers.getInt(4));
         equal(6 * 99, p.getCompletedCount());
@@ -222,13 +228,23 @@ public class RegularPipelineTest {
                 MUL F6, F2, F2
                 lui r8, #1
                 """, "spellings");
-        equal("DADD R1, R2, R3", program.get(0).toString());
-        equal("DMUL R4, R1, R1", program.get(1).toString());
-        equal("DDIV R5, R4, R2", program.get(2).toString());
-        equal("DSUB R6, R5, R1", program.get(3).toString());
-        equal("DSLL R7, R6, #2", program.get(4).toString());
-        equal("ADD.D F2, F0, F4", program.get(5).toString());
-        equal("MUL.D F6, F2, F2", program.get(6).toString());
+        // Each spelling runs as the matching instruction...
+        equal(Opcode.DADD, program.get(0).getOpcode());
+        equal(Opcode.DMUL, program.get(1).getOpcode());
+        equal(Opcode.DDIV, program.get(2).getOpcode());
+        equal(Opcode.DSUB, program.get(3).getOpcode());
+        equal(Opcode.DSLL, program.get(4).getOpcode());
+        equal(Opcode.ADD_D, program.get(5).getOpcode());
+        equal(Opcode.MUL_D, program.get(6).getOpcode());
+        equal(Opcode.LUI, program.get(7).getOpcode());
+        // ...but is shown the way it was written (in upper case).
+        equal("ADD R1, R2, R3", program.get(0).toString());
+        equal("MUL R4, R1, R1", program.get(1).toString());
+        equal("DIV R5, R4, R2", program.get(2).toString());
+        equal("SUBU R6, R5, R1", program.get(3).toString());
+        equal("SLL R7, R6, #2", program.get(4).toString());
+        equal("ADD F2, F0, F4", program.get(5).toString());
+        equal("MUL F6, F2, F2", program.get(6).toString());
         equal("LUI R8, #1", program.get(7).toString());
 
         InstructionParser parser = new InstructionParser();
@@ -256,18 +272,145 @@ public class RegularPipelineTest {
                 ADD R5, R5, R11
                 """, new PipelineConfig(1, 6, 10, 4), 1, 0, registers);
 
-        row(p, 0, 1, "IF ID EX1 EX2 EX3 EX4 EX5 EX6 MEM WB");
-        row(p, 1, 2, "IF ID - - - - - EX1 EX2 EX3 EX4 MEM WB");
-        row(p, 2, 3, "IF - - - - - ID EX1 EX2 EX3 EX4 MEM WB");
+        row(p, 0, 1, "IF ID M1 M2 M3 M4 M5 M6 MEM WB");
+        row(p, 1, 2, "IF ID Stall Stall Stall Stall Stall EX1 EX2 EX3 EX4 MEM WB");
+        row(p, 2, 3, "IF Stall Stall Stall Stall Stall ID EX1 EX2 EX3 EX4 MEM WB");
         row(p, 3, 9, "IF ID EX1 EX2 EX3 EX4 MEM WB");
-        row(p, 4, 10, "IF ID - - - EX1 EX2 EX3 EX4 EX5 EX6 MEM WB");
-        row(p, 5, 11, "IF - - - ID - - - - - EX1 EX2 EX3 EX4 MEM WB");
+        row(p, 4, 10, "IF ID Stall Stall Stall M1 M2 M3 M4 M5 M6 MEM WB");
+        row(p, 5, 11, "IF Stall Stall Stall ID Stall Stall Stall Stall Stall EX1 EX2 EX3 EX4 MEM WB");
         equal(26, p.getCycle());
         equal(2L, registers.getInt(3));              // 1 * 2
         equal(8L, registers.getInt(7));              // 2 + 6
         equal(17L, registers.getInt(10));            // 8 + 9
         equal(136L, registers.getInt(11));           // 8 * 17
         equal(142L, registers.getInt(5));            // (2 + 4) + 136
+    }
+
+    /**
+     * The 2-bit predictor follows the lecture's state diagram (slide 78), not a plain counter:
+     * 11 -NT-> 10 -NT-> 00 -T-> 01 -T-> 11. A plain counter would go 11, 10, 01, 10, 11.
+     * ADDIs between the branches make sure each branch is resolved before the next one is fetched.
+     */
+    private static void predictorFollowsLectureDiagram() {
+        String threeBranches = """
+                BNEZ R0, A        ; not taken
+                ADDI R5, R0, #1
+                A: BNEZ R0, B     ; not taken
+                ADDI R6, R0, #1
+                B: BEQZ R0, C     ; taken
+                ADDI R7, R0, #1   ; skipped
+                C: ADDI R9, R0, #1
+                """;
+        RegularPipeline p = run(threeBranches, new PipelineConfig(1, 1, 1, 1), 1, 0);
+        equal("01", p.getPredictionBits());   // 11 -> 10 -> 00 -> 01 (a plain counter gives 10)
+        equal(3, p.getMispredictions());      // predicted T, T, N; actual N, N, T
+
+        RegularPipeline q = run(threeBranches.replace("C: ADDI R9", "C: BEQZ R0, D  ; taken\nADDI R8, R0, #1\nD: ADDI R9"),
+                new PipelineConfig(1, 1, 1, 1), 1, 0);
+        equal("11", q.getPredictionBits());   // 01 -> 11 on taken
+        equal(4, q.getMispredictions());      // the 4th branch is predicted not taken (state 01)
+        equal(1L, q.getRegisters().getInt(5));
+        equal(1L, q.getRegisters().getInt(6));
+        equal(0L, q.getRegisters().getInt(7));
+        equal(0L, q.getRegisters().getInt(8));
+        equal(1L, q.getRegisters().getInt(9));
+    }
+
+    /** Every arrow of the lecture's state diagram. */
+    private static void predictorStateTable() {
+        // 11
+        equal(3, RegularPipeline.nextPredictionBits(3, true));
+        equal(2, RegularPipeline.nextPredictionBits(3, false));
+        // 10
+        equal(3, RegularPipeline.nextPredictionBits(2, true));
+        equal(0, RegularPipeline.nextPredictionBits(2, false));
+        // 01
+        equal(3, RegularPipeline.nextPredictionBits(1, true));
+        equal(0, RegularPipeline.nextPredictionBits(1, false));
+        // 00
+        equal(1, RegularPipeline.nextPredictionBits(0, true));
+        equal(0, RegularPipeline.nextPredictionBits(0, false));
+    }
+
+    /**
+     * Static "predict not taken", outcome known at the end of ID: a taken branch flushes the one
+     * fall-through instruction fetched during its ID (1 cycle penalty); a not-taken branch costs nothing.
+     */
+    private static void predictNotTakenMode() {
+        RegularPipeline taken = runWith(RegularPipeline.BranchPrediction.PREDICT_NOT_TAKEN, """
+                ADDI R1, R0, #1
+                BNEZ R1, END
+                ADDI R2, R0, #5
+                END: ADDI R3, R0, #6
+                """);
+        equal(RegularPipeline.BranchPrediction.PREDICT_NOT_TAKEN, taken.getBranchPrediction());
+        row(taken, 1, 2, "IF Stall ID EX MEM WB");   // waits in IF for R1, resolved at the end of ID (cycle 4)
+        row(taken, 2, 4, "IF");                      // fall-through fetched during the branch's ID ...
+        check(taken.getRows().get(2).isFlushed(), "fall-through instruction is flushed");
+        row(taken, 3, 5, "IF ID EX MEM WB");         // ... and the target is fetched in the next cycle
+        equal(1, taken.getMispredictions());
+        equal(0L, taken.getRegisters().getInt(2));
+        equal(6L, taken.getRegisters().getInt(3));
+        equal("11", taken.getPredictionBits());      // no 2-bit predictor in this mode
+
+        RegularPipeline notTaken = runWith(RegularPipeline.BranchPrediction.PREDICT_NOT_TAKEN, """
+                ADDI R1, R0, #0
+                BNEZ R1, END
+                ADDI R2, R0, #5
+                END: ADDI R3, R0, #6
+                """);
+        row(notTaken, 2, 4, "IF ID EX MEM WB");      // predicted correctly: no flush, no penalty
+        equal(0, notTaken.getMispredictions());
+        equal(4, notTaken.getRows().size());
+        equal(5L, notTaken.getRegisters().getInt(2));
+        equal(6L, notTaken.getRegisters().getInt(3));
+
+        // The same taken branch with the 2-bit predictor (starts at 11) is predicted correctly.
+        RegularPipeline dynamic = runWith(RegularPipeline.BranchPrediction.TWO_BIT_DYNAMIC, """
+                ADDI R1, R0, #1
+                BNEZ R1, END
+                ADDI R2, R0, #5
+                END: ADDI R3, R0, #6
+                """);
+        equal(0, dynamic.getMispredictions());
+        equal(0L, dynamic.getRegisters().getInt(2));
+    }
+
+    private static RegularPipeline runWith(RegularPipeline.BranchPrediction mode, String code) {
+        Program program = new InstructionParser().parse(code, "test");
+        MemorySystem memory = new MemorySystem(new MemoryConfig(128, 64, 8, 1, 0, 1, 1));
+        RegularPipeline pipeline = new RegularPipeline(program, new PipelineConfig(1, 1, 1, 1),
+                new RegisterFile(), memory, mode);
+        pipeline.run(500);
+        return pipeline;
+    }
+
+    /** Loads, stores and branches use the latencies the user entered, not a fixed 1 cycle. */
+    private static void loadStoreAndBranchLatencies() {
+        PipelineConfig config = new PipelineConfig(1, 1, 1, 1, 3, 2, 3);
+        equal(3, config.getLoadLatency());
+        equal(2, config.getStoreLatency());
+        equal(3, config.getBranchLatency());
+        equal(1, new PipelineConfig(2, 4, 10, 1).getLoadLatency());   // short form keeps 1
+
+        RegularPipeline p = run("""
+                L.D F0, 0(R0)
+                S.D F0, 8(R0)
+                """, config, 1, 0);
+        row(p, 0, 1, "IF ID EX1 EX2 EX3 MEM WB");
+        // S.D: 2 EX cycles, then waits for MEM (L.D is there) and for F0 (forwarded after L.D's MEM)
+        row(p, 1, 2, "IF ID EX1 EX2 Stall MEM WB");
+        equal(2.0, MemoryValue.fromBytes(Opcode.L_D, p.getMemory().getMemoryBytes(8, 8)).asDouble());
+
+        RegularPipeline b = run("""
+                BEQZ R0, END
+                ADDI R1, R0, #1
+                END: ADDI R2, R0, #2
+                """, config, 1, 0);
+        row(b, 0, 1, "IF ID EX1 EX2 EX3 MEM WB");   // still resolved in ID; 3 cycles in the integer unit
+        row(b, 1, 2, "IF ID EX MEM WB");            // predicted taken: the target is fetched next cycle
+        equal(0L, b.getRegisters().getInt(1));
+        equal(2L, b.getRegisters().getInt(2));
     }
 
     // ---------- Helpers ----------

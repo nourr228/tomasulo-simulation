@@ -26,8 +26,11 @@ import simulator.operations.Operations;
  *    the MEM stage in the same cycle, the older one goes first and the younger one stalls.
  *  - WAW hazards: an instruction cannot enter EX while an older instruction that writes the
  *    same register is still in EX (so registers are always written in program order).
- *  - Branches are resolved at the end of ID using a 2-bit predictor (starts at 11 = taken).
+ *  - Branches are resolved at the end of ID. They are predicted either with a 2-bit predictor
+ *    (starts at 11 = taken) that follows the lecture's state diagram (slide 78), or always as
+ *    "not taken" (see BranchPrediction).
  *    A wrong prediction flushes the one wrongly fetched instruction (1 cycle penalty).
+ *  - Every instruction type has its own EX latency, entered by the user (PipelineConfig).
  *  - Loads/stores use the data cache from M2 (MemorySystem); their MEM stage lasts
  *    hit latency (+ miss penalty on a miss).
  *
@@ -60,7 +63,18 @@ public class RegularPipeline {
     private long nextSequence = 0;
     private boolean finished = false;
 
+    /** How branches are predicted when they are fetched. Either way, the outcome is known at the end of ID. */
+    public enum BranchPrediction {
+        /** Dynamic 2-bit predictor, starting at 11, following the lecture's state diagram (project clarifications). */
+        TWO_BIT_DYNAMIC,
+        /** Static: every branch is predicted not taken; fetch always continues with the next instruction. */
+        PREDICT_NOT_TAKEN
+    }
+
+    private final BranchPrediction branchPrediction;
+
     // 2-bit branch predictor: 0 = 00, 1 = 01 (not taken), 2 = 10, 3 = 11 (taken). Starts at 11.
+    // Only used in TWO_BIT_DYNAMIC mode.
     private int predictionBits = 3;
     private PipelineInstruction branchToResolve = null;
 
@@ -69,16 +83,25 @@ public class RegularPipeline {
     private int mispredictions = 0;
 
     /**
+     * Uses the dynamic 2-bit predictor (TWO_BIT_DYNAMIC).
+     *
      * @param program   the parsed code (from InstructionParser)
      * @param config    execution latencies entered by the user
      * @param registers register files (may already contain preloaded values)
      * @param memory    the data memory and cache (M2), already preloaded; one per simulation
      */
     public RegularPipeline(Program program, PipelineConfig config, RegisterFile registers, MemorySystem memory) {
+        this(program, config, registers, memory, BranchPrediction.TWO_BIT_DYNAMIC);
+    }
+
+    /** Same as above, choosing how branches are predicted. */
+    public RegularPipeline(Program program, PipelineConfig config, RegisterFile registers, MemorySystem memory,
+                           BranchPrediction branchPrediction) {
         this.program = program;
         this.config = config;
         this.registers = registers;
         this.memory = memory;
+        this.branchPrediction = branchPrediction == null ? BranchPrediction.TWO_BIT_DYNAMIC : branchPrediction;
         if (program.size() == 0) {
             finished = true;
         }
@@ -307,7 +330,8 @@ public class RegularPipeline {
         rows.add(p);
 
         if (in.isBranch()) {
-            p.predictedTaken = predictionBits >= 2;      // 10 or 11 means "taken"
+            // 2-bit: 10 or 11 means "taken". Static predict-not-taken: never taken.
+            p.predictedTaken = branchPrediction == BranchPrediction.TWO_BIT_DYNAMIC && predictionBits >= 2;
             if (p.predictedTaken) {
                 pc = in.getBranchTarget();
             } else {
@@ -389,11 +413,8 @@ public class RegularPipeline {
         }
         PipelineInstruction branch = branchToResolve;
 
-        // Standard 2-bit saturating counter
-        if (branch.actualTaken) {
-            predictionBits = Math.min(3, predictionBits + 1);
-        } else {
-            predictionBits = Math.max(0, predictionBits - 1);
+        if (branchPrediction == BranchPrediction.TWO_BIT_DYNAMIC) {
+            predictionBits = nextPredictionBits(predictionBits, branch.actualTaken);
         }
 
         if (branch.actualTaken == branch.predictedTaken) {
@@ -423,6 +444,27 @@ public class RegularPipeline {
         } else {
             pc = branch.instruction.getIndex() + 1;
         }
+    }
+
+    /**
+     * The 2-bit predictor state diagram from the lecture (Lectures 1-2-3, slide 78):
+     *
+     *   11 (predict taken)     : taken -> 11, not taken -> 10
+     *   10 (predict taken)     : taken -> 11, not taken -> 00
+     *   01 (predict not taken) : taken -> 11, not taken -> 00
+     *   00 (predict not taken) : taken -> 01, not taken -> 00
+     *
+     * Note this is not a simple counter: from 10 a not-taken branch goes straight to 00, and from
+     * 01 a taken branch goes straight to 11. A prediction must be wrong twice before it changes.
+     */
+    static int nextPredictionBits(int bits, boolean taken) {
+        return switch (bits) {
+            case 3 -> taken ? 3 : 2;
+            case 2 -> taken ? 3 : 0;
+            case 1 -> taken ? 3 : 0;
+            case 0 -> taken ? 1 : 0;
+            default -> throw new IllegalArgumentException("prediction bits must be 0-3, got " + bits);
+        };
     }
 
     /**
@@ -512,10 +554,16 @@ public class RegularPipeline {
         if (unit.equals("DIV")) {
             return config.getDivLatency();
         }
-        if (in.getOpcode().isIntegerArithmetic()) {
-            return config.getIntegerLatency();
+        if (in.isLoad()) {
+            return config.getLoadLatency();
         }
-        return 1;   // loads, stores and branches: one cycle (address calculation)
+        if (in.isStore()) {
+            return config.getStoreLatency();
+        }
+        if (in.isBranch()) {
+            return config.getBranchLatency();
+        }
+        return config.getIntegerLatency();   // ADDI, SUBI, DADD, AND, ...
     }
 
     /** Name of one EX cycle of a unit, e.g. "EX-MUL-3". Used for structural hazard detection. */
@@ -523,12 +571,18 @@ public class RegularPipeline {
         return "EX-" + unit + "-" + exCycle;
     }
 
-    /** "EX" for 1-cycle instructions, otherwise "EX1", "EX2", ... */
+    /**
+     * Timing-table label of one EX cycle, as in the lecture (slides 84-85):
+     * FP adder A1, A2, ...; multiplier M1, M2, ...; divider D1, D2, ...;
+     * integer unit "EX" for one cycle, otherwise EX1, EX2, ...
+     */
     private String exLabel(PipelineInstruction p) {
-        if (p.exLatency == 1) {
-            return "EX";
-        }
-        return "EX" + p.exCyclesDone;
+        return switch (p.unit) {
+            case "ADD" -> "A" + p.exCyclesDone;
+            case "MUL" -> "M" + p.exCyclesDone;
+            case "DIV" -> "D" + p.exCyclesDone;
+            default -> p.exLatency == 1 ? "EX" : "EX" + p.exCyclesDone;
+        };
     }
 
     /** Converts a register value into the exact value written by SW / SD / S.S / S.D. */
@@ -583,7 +637,12 @@ public class RegularPipeline {
         return memory;
     }
 
-    /** Current predictor bits as text: "00", "01", "10" or "11". */
+    /** How branches are predicted in this run. */
+    public BranchPrediction getBranchPrediction() {
+        return branchPrediction;
+    }
+
+    /** Current predictor bits as text: "00", "01", "10" or "11" (they stay 11 in PREDICT_NOT_TAKEN mode). */
     public String getPredictionBits() {
         return "" + (predictionBits / 2) + (predictionBits % 2);
     }
@@ -596,23 +655,84 @@ public class RegularPipeline {
         return mispredictions;
     }
 
-    /** The timing table as plain text (rows = instructions, columns = cycles). */
-    public String getTimingTableText() {
-        StringBuilder sb = new StringBuilder();
-        sb.append(String.format("%-24s", "Instruction"));
-        for (int c = 1; c <= cycle; c++) {
-            sb.append(String.format("%-5s", c));
-        }
-        sb.append(System.lineSeparator());
+    /** Cycles shown side by side in one block of the text table (keeps each line under ~120 characters). */
+    public static final int DEFAULT_CYCLES_PER_BLOCK = 15;
 
+    /** The timing table as plain text, in blocks of DEFAULT_CYCLES_PER_BLOCK cycles. */
+    public String getTimingTableText() {
+        return getTimingTableText(DEFAULT_CYCLES_PER_BLOCK);
+    }
+
+    /**
+     * The timing table as plain text (rows = instructions, columns = cycles).
+     * Long runs are split into blocks of cyclesPerBlock cycles so every line fits in a terminal
+     * instead of wrapping. Rows are numbered (#) so they can be followed from block to block; a
+     * block only lists the instructions that were in the pipeline during its cycles.
+     * Notes (cache hit/miss, branch outcome, flushed) are listed under the table.
+     */
+    public String getTimingTableText(int cyclesPerBlock) {
+        if (cyclesPerBlock < 1) {
+            throw new IllegalArgumentException("cyclesPerBlock must be at least 1");
+        }
+        String nl = System.lineSeparator();
+        if (cycle == 0) {
+            return "(no cycles simulated yet)" + nl;
+        }
+        int nameWidth = "Instruction".length();
         for (PipelineInstruction row : rows) {
-            sb.append(String.format("%-24s", row.getInstruction()));
-            for (int c = 1; c <= cycle; c++) {
-                sb.append(String.format("%-5s", row.getLabel(c)));
+            nameWidth = Math.max(nameWidth, row.getInstruction().toString().length());
+        }
+        String rowStart = "%3s  %-" + nameWidth + "s |";
+
+        StringBuilder sb = new StringBuilder();
+        for (int first = 1; first <= cycle; first += cyclesPerBlock) {
+            int last = Math.min(cycle, first + cyclesPerBlock - 1);
+            if (cycle > cyclesPerBlock) {
+                sb.append("Cycles ").append(first).append(" to ").append(last).append(nl);
             }
-            sb.append(row.getNote());
-            sb.append(System.lineSeparator());
+            StringBuilder header = new StringBuilder(String.format(rowStart, "#", "Instruction"));
+            for (int c = first; c <= last; c++) {
+                header.append(String.format(" %-5s", c));
+            }
+            sb.append(header.toString().stripTrailing()).append(nl);
+            sb.append("-".repeat(header.length())).append(nl);
+
+            for (int i = 0; i < rows.size(); i++) {
+                PipelineInstruction row = rows.get(i);
+                if (!activeBetween(row, first, last)) {
+                    continue;
+                }
+                StringBuilder line = new StringBuilder(String.format(rowStart, i + 1, row.getInstruction()));
+                for (int c = first; c <= last; c++) {
+                    line.append(String.format(" %-5s", row.getLabel(c)));
+                }
+                sb.append(line.toString().stripTrailing()).append(nl);
+            }
+            sb.append(nl);
+        }
+
+        boolean hasNotes = false;
+        for (int i = 0; i < rows.size(); i++) {
+            String note = rows.get(i).getNote();
+            if (note.isEmpty()) {
+                continue;
+            }
+            if (!hasNotes) {
+                sb.append("Notes:").append(nl);
+                hasNotes = true;
+            }
+            sb.append(String.format("%3d  %-" + nameWidth + "s  %s", i + 1, rows.get(i).getInstruction(), note))
+                    .append(nl);
         }
         return sb.toString();
+    }
+
+    private static boolean activeBetween(PipelineInstruction row, int first, int last) {
+        for (int c = first; c <= last; c++) {
+            if (!row.getLabel(c).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 }
