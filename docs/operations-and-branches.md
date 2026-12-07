@@ -25,9 +25,11 @@ operands as IEEE-754 raw bits (`Float.floatToRawIntBits` for `.S`,
 
 ## Fetch and branch recovery
 
-Create one `BranchControl` per simulation run. Its predictor has one two-bit
-saturating counter per static instruction index and starts each counter weakly
-not taken (state `1`). Fetch uses that prediction: a taken prediction redirects
+Create one `BranchControl` per simulation run. Its predictor uses the single
+two-bit saturating counter required for the clarified one-branch evaluation
+program, initialized to `11` (strongly taken, state `3`). The indexed predictor
+methods remain for API compatibility; they address this same counter.
+Fetch uses that prediction: a taken prediction redirects
 to the parsed branch target; otherwise fetch continues sequentially.
 
 `ProgramCounter` is a lighter alternative for callers that manage the queue,

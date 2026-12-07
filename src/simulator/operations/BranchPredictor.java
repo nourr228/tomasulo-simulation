@@ -1,35 +1,33 @@
 package simulator.operations;
 
-import java.util.HashMap;
-import java.util.Map;
-
-/** Per-static-branch two-bit saturating counter predictor, initially weakly not taken. */
+/** Single two-bit saturating counter predictor, initially strongly taken (11). */
 public final class BranchPredictor {
-    private static final int INITIAL_STATE = 1;
-    private final Map<Integer, Integer> counters = new HashMap<>();
+    private static final int INITIAL_STATE = 3;
+    private int state = INITIAL_STATE;
 
-    /** Predicts taken when the branch's counter is in either taken state. */
+    /** Predicts taken in states 10 and 11. The index is retained for API compatibility. */
     public boolean predict(int instructionIndex) {
-        return counter(instructionIndex) >= 2;
+        validateIndex(instructionIndex);
+        return state >= 2;
     }
 
-    /** Updates the branch counter after its actual outcome is known. */
+    /** Updates the shared counter using the standard saturating transition. */
     public void update(int instructionIndex, boolean taken) {
-        int state = counter(instructionIndex);
-        counters.put(instructionIndex, taken ? Math.min(3, state + 1) : Math.max(0, state - 1));
+        validateIndex(instructionIndex);
+        state = taken ? Math.min(3, state + 1) : Math.max(0, state - 1);
     }
 
-    /** Returns the current two-bit state (0=strongly not taken, 3=strongly taken). */
+    /** Returns the shared two-bit state (0=strongly not taken, 3=strongly taken). */
     public int getState(int instructionIndex) {
-        return counter(instructionIndex);
+        validateIndex(instructionIndex);
+        return state;
     }
 
     public void reset() {
-        counters.clear();
+        state = INITIAL_STATE;
     }
 
-    private int counter(int index) {
+    private static void validateIndex(int index) {
         if (index < 0) throw new IllegalArgumentException("instruction index must be non-negative");
-        return counters.getOrDefault(index, INITIAL_STATE);
     }
 }
