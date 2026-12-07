@@ -26,6 +26,8 @@ public final class OperationsModuleTest {
         takenPredictionRecoveryAndReset();
         programCounterPredictionCapture();
         programCounterDynamicTokens();
+        programCounterDiscardDoesNotTrain();
+        clarifiedSingleBranchLoopProgram();
         System.out.println("PASS Module 4: " + checks + " checks");
     }
 
@@ -102,6 +104,38 @@ public final class OperationsModuleTest {
     }
 
     private static void integerArithmetic() {
+        InstructionParser daddParser = new InstructionParser();
+        equal(7L, Operations.execute(instruction(daddParser, "DADD R1, R2, R3"),
+                MemoryValue.ofLong(3), MemoryValue.ofLong(4)).asLong());
+        equal(-1L, Operations.execute(instruction(daddParser, "DSUB R1, R2, R3"),
+                MemoryValue.ofLong(3), MemoryValue.ofLong(4)).asLong());
+        equal(9L, Operations.execute(instruction(daddParser, "DSUBU R1, R2, R3"), 12, 3).asLong());
+        equal(0b1000L, Operations.execute(instruction(daddParser, "AND R1, R2, R3"),
+                MemoryValue.ofLong(0b1100), MemoryValue.ofLong(0b1010)).asLong());
+        equal(0b1110L, Operations.execute(instruction(daddParser, "OR R1, R2, R3"),
+                MemoryValue.ofLong(0b1100), MemoryValue.ofLong(0b1010)).asLong());
+        // Every integer instruction from Lectures 1-2-3
+        equal(12L, Operations.execute(instruction(daddParser, "DMUL R1, R2, R3"), 3, 4).asLong());
+        equal(-3L, Operations.execute(instruction(daddParser, "DDIV R1, R2, R3"), -7, 2).asLong());
+        equal(0L, Operations.execute(instruction(daddParser, "DDIV R1, R2, R3"), 7, 0).asLong());
+        equal(0b0110L, Operations.execute(instruction(daddParser, "XOR R1, R2, R3"), 0b1100, 0b1010).asLong());
+        equal(~0b1110L, Operations.execute(instruction(daddParser, "NOR R1, R2, R3"), 0b1100, 0b1010).asLong());
+        equal(1L, Operations.execute(instruction(daddParser, "SLT R1, R2, R3"), -1, 2).asLong());
+        equal(0L, Operations.execute(instruction(daddParser, "SLTU R1, R2, R3"), -1, 2).asLong());
+        equal(40L, Operations.execute(instruction(daddParser, "DSLLV R1, R2, R3"), 5, 3).asLong());
+        equal(Long.MAX_VALUE, Operations.execute(instruction(daddParser, "DSRLV R1, R2, R3"), -1, 1).asLong());
+        equal(-1L, Operations.execute(instruction(daddParser, "DSRAV R1, R2, R3"), -2, 1).asLong());
+        equal(0b1000L, Operations.execute(instruction(daddParser, "ANDI R1, R2, #10"), 0b1100, 0).asLong());
+        equal(0b1110L, Operations.execute(instruction(daddParser, "ORI R1, R2, #10"), 0b1100, 0).asLong());
+        equal(0b0110L, Operations.execute(instruction(daddParser, "XORI R1, R2, #10"), 0b1100, 0).asLong());
+        equal(1L, Operations.execute(instruction(daddParser, "SLTI R1, R2, #5"), 4, 0).asLong());
+        equal(0L, Operations.execute(instruction(daddParser, "SLTIU R1, R2, #5"), -4, 0).asLong());
+        equal(160L, Operations.execute(instruction(daddParser, "DSLL R1, R2, #5"), 5, 0).asLong());
+        equal(2L, Operations.execute(instruction(daddParser, "DSRL R1, R2, #2"), 8, 0).asLong());
+        equal(-2L, Operations.execute(instruction(daddParser, "DSRA R1, R2, #2"), -8, 0).asLong());
+        equal(42L << 16, Operations.execute(instruction(daddParser, "LUI R1, #42"),
+                MemoryValue.ofLong(0), null).asLong());
+
         InstructionParser parser = new InstructionParser();
         equal(24L, Operations.execute(instruction(parser, "ADDI R1, R2, #8"),
                 MemoryValue.ofLong(16), null).asLong());
@@ -199,26 +233,34 @@ public final class OperationsModuleTest {
 
     private static void predictorSaturation() {
         BranchPredictor predictor = new BranchPredictor();
+        equal(3, predictor.getState(7));
+        check(predictor.predict(7), "official initial 11 state predicts taken");
+        predictor.update(7, false);
+        equal(2, predictor.getState(7));
+        check(predictor.predict(7), "10 state still predicts taken");
+        predictor.update(7, false);
         equal(1, predictor.getState(7));
-        check(!predictor.predict(7), "weakly not taken predicts not taken");
+        check(!predictor.predict(7), "01 state predicts not taken");
+        predictor.update(7, false);
+        equal(0, predictor.getState(7));
+        check(!predictor.predict(7), "00 predicts not taken");
+        predictor.update(7, true);
+        equal(1, predictor.getState(7));
+        check(!predictor.predict(7), "01 predicts not taken");
         predictor.update(7, true);
         equal(2, predictor.getState(7));
-        check(predictor.predict(7), "weakly taken predicts taken");
-        predictor.update(7, true);
         predictor.update(7, true);
         equal(3, predictor.getState(7));
         predictor.update(7, false);
         equal(2, predictor.getState(7));
-        predictor.update(7, false);
-        predictor.update(7, false);
-        equal(0, predictor.getState(7));
-        check(!predictor.predict(8), "static branches have separate counters");
+        equal(2, predictor.getState(8));
+        check(predictor.predict(8), "existing indexed API observes the shared counter");
         rejects(() -> predictor.update(-1, true));
     }
 
     private static void branchResolutionAndLoopTokens() {
         Program program = new InstructionParser().parse("LOOP: BNEZ R1, LOOP\nADDI R2, R2, #1", "loop");
-        BranchControl control = new BranchControl(program);
+        BranchControl control = new BranchControl(program, weakNotTakenPredictor());
         BranchControl.FetchedInstruction firstBranch = control.fetch();
         BranchControl.FetchedInstruction wrongPath = control.fetch();
         BranchControl.Resolution firstResolution = control.resolve(firstBranch, true);
@@ -250,7 +292,7 @@ public final class OperationsModuleTest {
     private static void branchFlushesAllYoungerTokens() {
         Program program = new InstructionParser().parse(
                 "LOOP: BNEZ R1, LOOP\nADDI R2, R2, #1\nSUBI R3, R3, #1", "flush");
-        BranchControl control = new BranchControl(program);
+        BranchControl control = new BranchControl(program, weakNotTakenPredictor());
         BranchControl.FetchedInstruction branch = control.fetch();
         BranchControl.FetchedInstruction younger1 = control.fetch();
         BranchControl.FetchedInstruction younger2 = control.fetch();
@@ -266,7 +308,7 @@ public final class OperationsModuleTest {
         Program program = new InstructionParser().parse(
                 "BEQZ R1, OUT\nBNEZ R2, INNER\nADDI R3, R3, #1\nOUT: ADDI R4, R4, #1\nINNER: SUBI R5, R5, #1",
                 "wrong-path-branch");
-        BranchControl control = new BranchControl(program);
+        BranchControl control = new BranchControl(program, weakNotTakenPredictor());
         BranchControl.FetchedInstruction older = control.fetch();
         BranchControl.FetchedInstruction younger = control.fetch();
         BranchControl.Resolution youngerResolved = control.resolve(younger, false);
@@ -292,7 +334,7 @@ public final class OperationsModuleTest {
 
     private static void safeRetirementCommitsOnce() {
         Program program = new InstructionParser().parse("BNEZ R1, END\nEND: ADDI R2, R2, #1", "retire");
-        BranchControl control = new BranchControl(program);
+        BranchControl control = new BranchControl(program, weakNotTakenPredictor());
         BranchControl.FetchedInstruction branch = control.fetch();
         control.resolve(branch, false);
         equal(1, control.getPredictor().getState(0));
@@ -310,7 +352,7 @@ public final class OperationsModuleTest {
     private static void retirementWaitsForOlderBranches() {
         Program program = new InstructionParser().parse(
                 "BNEZ R1, END\nBNEZ R2, END\nEND: ADDI R3, R3, #1", "retire-order");
-        BranchControl control = new BranchControl(program);
+        BranchControl control = new BranchControl(program, weakNotTakenPredictor());
         BranchControl.FetchedInstruction older = control.fetch();
         BranchControl.FetchedInstruction younger = control.fetch();
         control.resolve(younger, false);
@@ -348,12 +390,12 @@ public final class OperationsModuleTest {
         control.reset();
         equal(0, control.getNextInstructionIndex());
         equal(0, control.getStatistics().totalBranches());
-        equal(1, control.getPredictor().getState(0));
+        equal(3, control.getPredictor().getState(0));
     }
 
     private static void programCounterPredictionCapture() {
         Program program = new InstructionParser().parse("LOOP: BNEZ R1, LOOP\nADDI R2, R2, #1", "loop");
-        ProgramCounter pc = new ProgramCounter(program);
+        ProgramCounter pc = new ProgramCounter(program, weakNotTakenPredictor());
         Instruction branch = pc.fetch();
         equal(1, pc.getNextInstructionIndex());
         check(pc.resolve(branch, true), "resolves recorded not-taken prediction as a miss");
@@ -388,9 +430,66 @@ public final class OperationsModuleTest {
         rejects(() -> pc.resolve(second, true));
     }
 
+    private static void programCounterDiscardDoesNotTrain() {
+        Program program = new InstructionParser().parse(
+                "BEQZ R1, WRONG\nADDI R3, R3, #1\nWRONG: BNEZ R2, END\nEND: ADDI R4, R4, #1",
+                "pc-discard");
+        ProgramCounter pc = new ProgramCounter(program);
+        ProgramCounter.FetchedInstruction older = pc.fetchDynamic();
+        ProgramCounter.FetchedInstruction wrongPath = pc.fetchDynamic();
+        check(older.predictedTaken() && wrongPath.predictedTaken(), "fetch follows initial taken predictions");
+        check(pc.resolve(older, false), "older branch redirects away from wrong path");
+        equal(1, pc.getNextInstructionIndex());
+        equal(3, pc.getPredictor().getState(0));
+        pc.discard(wrongPath);
+        rejects(() -> pc.discard(wrongPath));
+        rejects(() -> pc.retire(wrongPath));
+        pc.retire(older);
+        equal(2, pc.getPredictor().getState(0));
+        rejects(() -> pc.retire(older));
+    }
+
+    private static void clarifiedSingleBranchLoopProgram() {
+        Program program = new InstructionParser().parse(
+                "LOOP: ADDI R1, R1, #1\nBNE R1, R2, LOOP", "clarified-loop");
+        BranchControl control = new BranchControl(program);
+        long loopIndex = 0;
+        long limit = 3;
+        for (int iteration = 1; iteration <= 3; iteration++) {
+            BranchControl.FetchedInstruction integerInstruction = control.fetch();
+            equal(0, integerInstruction.instruction().getIndex());
+            MemoryValue updatedIndex = Operations.execute(integerInstruction.instruction(),
+                    MemoryValue.ofLong(loopIndex), null);
+            loopIndex = updatedIndex.asLong();
+            control.retire(integerInstruction);
+
+            BranchControl.FetchedInstruction branch = control.fetch();
+            equal(1, branch.instruction().getIndex());
+            check(branch.predictedTaken(), "single-branch loop uses initial/learned taken prediction");
+            BranchControl.Resolution resolution = control.resolve(branch,
+                    MemoryValue.ofLong(loopIndex), MemoryValue.ofLong(limit));
+            boolean actualTaken = iteration < 3;
+            check(resolution.mispredicted() == !actualTaken, "loop branch outcome determines recovery");
+            control.retire(branch);
+        }
+        equal(3, control.getStatistics().totalBranches());
+        equal(2, control.getStatistics().correctPredictions());
+        equal(1, control.getStatistics().incorrectPredictions());
+        equal(2.0 / 3.0, control.getStatistics().accuracy());
+        equal(2, control.getPredictor().getState(1));
+        equal(3L, loopIndex);
+    }
+
     private static Instruction instruction(InstructionParser parser, String text) {
         String source = text.contains(", T") ? text + "\nT: ADDI R0, R0, #0" : text;
         return parser.parse(source, "test").get(0);
+    }
+
+    private static BranchPredictor weakNotTakenPredictor() {
+        BranchPredictor predictor = new BranchPredictor();
+        predictor.update(0, false);
+        predictor.update(0, false);
+        return predictor;
     }
 
     private static void equal(long expected, long actual) {
