@@ -5,7 +5,8 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * All 22 instructions the simulator supports (taken from the project description).
+ * All instructions the simulator supports: the ones in the project description, plus the
+ * integer arithmetic and logical instructions from Lectures 1-2-3 (DADD, DMUL, AND, DSLL, ...).
  *
  * For each instruction we keep:
  *  - how it is written in the code file, e.g. "L.D"
@@ -24,9 +25,35 @@ public enum Opcode {
     DIV_D("DIV.D", Format.FP_ARITHMETIC, Register.Type.FLOATING, 0),
     DIV_S("DIV.S", Format.FP_ARITHMETIC, Register.Type.FLOATING, 0),
 
-    // Integer arithmetic with a constant, e.g. ADDI R1, R1, #8 (used for loop counters)
-    ADDI("ADDI", Format.INTEGER_IMMEDIATE, Register.Type.INTEGER, 0),
-    SUBI("SUBI", Format.INTEGER_IMMEDIATE, Register.Type.INTEGER, 0),
+    // Integer instructions with a constant, e.g. ADDI R1, R1, #8 (used for loop counters)
+    ADDI("ADDI", Format.INTEGER_IMMEDIATE, Register.Type.INTEGER, 0),    // R1 = R2 + 8
+    SUBI("SUBI", Format.INTEGER_IMMEDIATE, Register.Type.INTEGER, 0),    // R1 = R2 - 8
+    ANDI("ANDI", Format.INTEGER_IMMEDIATE, Register.Type.INTEGER, 0),    // R1 = R2 & 8
+    ORI("ORI", Format.INTEGER_IMMEDIATE, Register.Type.INTEGER, 0),      // R1 = R2 | 8
+    XORI("XORI", Format.INTEGER_IMMEDIATE, Register.Type.INTEGER, 0),    // R1 = R2 ^ 8
+    SLTI("SLTI", Format.INTEGER_IMMEDIATE, Register.Type.INTEGER, 0),    // R1 = (R2 < 8) ? 1 : 0
+    SLTIU("SLTIU", Format.INTEGER_IMMEDIATE, Register.Type.INTEGER, 0),  // same, unsigned compare
+    DSLL("DSLL", Format.INTEGER_IMMEDIATE, Register.Type.INTEGER, 0),    // R1 = R2 << 5
+    DSRL("DSRL", Format.INTEGER_IMMEDIATE, Register.Type.INTEGER, 0),    // R1 = R2 >>> 5 (logical)
+    DSRA("DSRA", Format.INTEGER_IMMEDIATE, Register.Type.INTEGER, 0),    // R1 = R2 >> 5 (arithmetic)
+
+    // Load upper immediate, e.g. LUI R1, #42  (R1 = 42 << 16)
+    LUI("LUI", Format.INTEGER_UPPER, Register.Type.INTEGER, 0),
+
+    // Integer instructions with two registers, e.g. DSUB R4, R3, R2  (R4 = R3 - R2)
+    DADD("DADD", Format.INTEGER_REGISTER, Register.Type.INTEGER, 0),     // R1 = R2 + R3
+    DSUB("DSUB", Format.INTEGER_REGISTER, Register.Type.INTEGER, 0),     // R1 = R2 - R3
+    DMUL("DMUL", Format.INTEGER_REGISTER, Register.Type.INTEGER, 0),     // R1 = R2 * R3
+    DDIV("DDIV", Format.INTEGER_REGISTER, Register.Type.INTEGER, 0),     // R1 = R2 / R3 (0 if R3 = 0)
+    AND("AND", Format.INTEGER_REGISTER, Register.Type.INTEGER, 0),       // R1 = R2 & R3
+    OR("OR", Format.INTEGER_REGISTER, Register.Type.INTEGER, 0),         // R1 = R2 | R3
+    XOR("XOR", Format.INTEGER_REGISTER, Register.Type.INTEGER, 0),       // R1 = R2 ^ R3
+    NOR("NOR", Format.INTEGER_REGISTER, Register.Type.INTEGER, 0),       // R1 = ~(R2 | R3)
+    SLT("SLT", Format.INTEGER_REGISTER, Register.Type.INTEGER, 0),       // R1 = (R2 < R3) ? 1 : 0
+    SLTU("SLTU", Format.INTEGER_REGISTER, Register.Type.INTEGER, 0),     // same, unsigned compare
+    DSLLV("DSLLV", Format.INTEGER_REGISTER, Register.Type.INTEGER, 0),   // R1 = R2 << R3
+    DSRLV("DSRLV", Format.INTEGER_REGISTER, Register.Type.INTEGER, 0),   // R1 = R2 >>> R3
+    DSRAV("DSRAV", Format.INTEGER_REGISTER, Register.Type.INTEGER, 0),   // R1 = R2 >> R3
 
     // Loads, e.g. L.D F0, 8(R1). LW/L.S read 4 bytes, LD/L.D read 8 bytes.
     LW("LW", Format.LOAD, Register.Type.INTEGER, 4),
@@ -50,6 +77,8 @@ public enum Opcode {
     public enum Format {
         FP_ARITHMETIC(3),      // ADD.D F2, F0, F6
         INTEGER_IMMEDIATE(3),  // ADDI R1, R1, #8
+        INTEGER_REGISTER(3),   // DADD R1, R2, R3
+        INTEGER_UPPER(2),      // LUI R1, #42
         LOAD(2),               // L.D F0, 8(R1)
         STORE(2),              // S.D F2, 0(R1)
         BRANCH_COMPARE(3),     // BNE R1, R2, LOOP
@@ -66,15 +95,17 @@ public enum Opcode {
         }
     }
 
-    // The lectures sometimes write the loop counter update as DADDUI or DADDI.
-    // We accept those spellings and treat them as ADDI (and DSUBI as SUBI).
-    private static final Map<String, Opcode> ALIASES = Map.of(
-            "DADDI", ADDI,
-            "DADDIU", ADDI,
-            "DADDUI", ADDI,
-            "ADDIU", ADDI,
-            "DSUBI", SUBI,
-            "DSUBUI", SUBI);
+    // Other spellings used in the lectures and tutorials, and what they mean here.
+    // (U = unsigned; on 64-bit values we treat it the same as the signed version.)
+    private static final Map<String, Opcode> ALIASES = Map.ofEntries(
+            Map.entry("DADDI", ADDI), Map.entry("DADDIU", ADDI), Map.entry("DADDUI", ADDI),
+            Map.entry("ADDIU", ADDI), Map.entry("DSUBI", SUBI), Map.entry("DSUBUI", SUBI),
+            Map.entry("ADD", DADD), Map.entry("ADDU", DADD), Map.entry("DADDU", DADD),
+            Map.entry("SUB", DSUB), Map.entry("SUBU", DSUB), Map.entry("DSUBU", DSUB),
+            Map.entry("MUL", DMUL), Map.entry("MULU", DMUL), Map.entry("DMULU", DMUL),
+            Map.entry("DIV", DDIV), Map.entry("DIVU", DDIV), Map.entry("DDIVU", DDIV),
+            Map.entry("SLL", DSLL), Map.entry("SRL", DSRL), Map.entry("SRA", DSRA),
+            Map.entry("SLLV", DSLLV), Map.entry("SRLV", DSRLV), Map.entry("SRAV", DSRAV));
 
     private static final Map<String, Opcode> BY_NAME = new HashMap<>();
 
@@ -148,8 +179,20 @@ public enum Opcode {
         return format == Format.FP_ARITHMETIC;
     }
 
+    /** True for all integer ALU instructions (ADDI, DADD, AND, DSLL, LUI, ...). */
     public boolean isIntegerArithmetic() {
-        return format == Format.INTEGER_IMMEDIATE;
+        return format == Format.INTEGER_IMMEDIATE || format == Format.INTEGER_REGISTER
+                || format == Format.INTEGER_UPPER;
+    }
+
+    /** True for the integer instructions that have a constant (ADDI, ANDI, DSLL, LUI, ...). */
+    public boolean isIntegerImmediate() {
+        return format == Format.INTEGER_IMMEDIATE || format == Format.INTEGER_UPPER;
+    }
+
+    /** True for the shifts by a constant: DSLL, DSRL, DSRA. Their constant must be 0-63. */
+    public boolean isShiftImmediate() {
+        return this == DSLL || this == DSRL || this == DSRA;
     }
 
     /** True for the single-precision ones: ADD.S, SUB.S, MUL.S, DIV.S, L.S, S.S. */

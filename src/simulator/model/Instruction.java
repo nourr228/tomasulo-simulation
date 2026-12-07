@@ -3,6 +3,7 @@ package simulator.model;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -12,7 +13,9 @@ import java.util.Objects;
  *
  *   Type            Example             destination  source1     source2      extra
  *   FP arithmetic   ADD.D F2, F0, F6    F2           F0          F6
- *   ADDI / SUBI     ADDI R1, R1, #8     R1           R1          -            immediate = 8
+ *   ADDI, ANDI, ... ADDI R1, R1, #8     R1           R1          -            immediate = 8
+ *   LUI             LUI R1, #42         R1           -           -            immediate = 42
+ *   DADD, AND, ...  DSUB R4, R3, R2     R4           R3          R2
  *   Load            L.D F0, 8(R1)       F0           R1 (base)   -            offset = 8
  *   Store           S.D F2, 0(R1)       -            R1 (base)   F2 (value)   offset = 0
  *   BEQ / BNE       BNE R1, R2, LOOP    -            R1          R2           branch target
@@ -41,10 +44,19 @@ public final class Instruction {
     private final int index;          // position in the program, starting from 0
     private final int lineNumber;     // line in the file, starting from 1
     private final String sourceText;  // the line as written, without label and comment
+    private final String mnemonic;    // the name as written, in upper case, e.g. "DADDIU" (opcode is ADDI)
 
     private Instruction(Opcode opcode, Register destination, Register source1, Register source2,
                         long immediate, int offset, String branchLabel, int branchTarget,
                         int index, int lineNumber, String sourceText) {
+        this(opcode, destination, source1, source2, immediate, offset, branchLabel, branchTarget,
+                index, lineNumber, sourceText, opcode.mnemonic());
+    }
+
+    private Instruction(Opcode opcode, Register destination, Register source1, Register source2,
+                        long immediate, int offset, String branchLabel, int branchTarget,
+                        int index, int lineNumber, String sourceText, String mnemonic) {
+        this.mnemonic = mnemonic;
         this.opcode = Objects.requireNonNull(opcode, "opcode");
         this.destination = destination;
         this.source1 = source1;
@@ -70,13 +82,31 @@ public final class Instruction {
         return new Instruction(op, fd, fs, ft, 0, 0, null, -1, index, lineNumber, sourceText);
     }
 
-    /** ADDI Rd, Rs, #imm or SUBI Rd, Rs, #imm. */
+    /** Integer with a constant: ADDI Rd, Rs, #imm (also SUBI, ANDI, ORI, XORI, SLTI, SLTIU, DSLL, ...). */
     public static Instruction integerImmediate(Opcode op, Register rd, Register rs, long immediate,
                                                int index, int lineNumber, String sourceText) {
         requireFormat(op, Opcode.Format.INTEGER_IMMEDIATE);
         requireType(op, rd, Register.Type.INTEGER, "destination");
         requireType(op, rs, Register.Type.INTEGER, "source");
         return new Instruction(op, rd, rs, null, immediate, 0, null, -1, index, lineNumber, sourceText);
+    }
+
+    /** LUI Rd, #imm: loads the constant into the upper bits (Rd = imm << 16). */
+    public static Instruction upperImmediate(Opcode op, Register rd, long immediate,
+                                             int index, int lineNumber, String sourceText) {
+        requireFormat(op, Opcode.Format.INTEGER_UPPER);
+        requireType(op, rd, Register.Type.INTEGER, "destination");
+        return new Instruction(op, rd, null, null, immediate, 0, null, -1, index, lineNumber, sourceText);
+    }
+
+    /** Integer with two registers: DADD Rd, Rs, Rt (also DSUB, DMUL, DDIV, AND, OR, XOR, NOR, SLT, ...). */
+    public static Instruction integerRegister(Opcode op, Register rd, Register rs, Register rt,
+                                              int index, int lineNumber, String sourceText) {
+        requireFormat(op, Opcode.Format.INTEGER_REGISTER);
+        requireType(op, rd, Register.Type.INTEGER, "destination");
+        requireType(op, rs, Register.Type.INTEGER, "first source");
+        requireType(op, rt, Register.Type.INTEGER, "second source");
+        return new Instruction(op, rd, rs, rt, 0, 0, null, -1, index, lineNumber, sourceText);
     }
 
     /** Loads: L.D Ft, offset(Rbase), and LW, LD, L.S. */
@@ -123,7 +153,20 @@ public final class Instruction {
             throw new IllegalArgumentException("branch target must be >= 0, got " + target);
         }
         return new Instruction(opcode, destination, source1, source2, immediate, offset,
-                branchLabel, target, index, lineNumber, sourceText);
+                branchLabel, target, index, lineNumber, sourceText, mnemonic);
+    }
+
+    /**
+     * Returns a copy that shows the instruction name as the user wrote it, e.g. "DADDIU" instead of
+     * "ADDI", or "ADD" instead of "ADD.D". The name must mean this same instruction.
+     */
+    public Instruction withWrittenMnemonic(String written) {
+        String name = written == null ? "" : written.trim().toUpperCase(Locale.ROOT);
+        if (Opcode.fromMnemonic(name) != opcode && Opcode.fromMnemonic(name + ".D") != opcode) {
+            throw new IllegalArgumentException("'" + written + "' is not a name for " + opcode);
+        }
+        return new Instruction(opcode, destination, source1, source2, immediate, offset,
+                branchLabel, branchTarget, index, lineNumber, sourceText, name);
     }
 
     private static void requireFormat(Opcode op, Opcode.Format expected) {
@@ -153,6 +196,14 @@ public final class Instruction {
 
     public Opcode getOpcode() {
         return opcode;
+    }
+
+    /**
+     * The instruction name as the user wrote it, in upper case (e.g. "DADDIU", "ADD").
+     * Use getOpcode() for what the instruction does; this is only for display.
+     */
+    public String getMnemonic() {
+        return mnemonic;
     }
 
     public Opcode.Format getFormat() {
@@ -188,9 +239,9 @@ public final class Instruction {
         return source2;
     }
 
-    /** The constant of ADDI/SUBI, with its sign (#-8 gives -8). */
+    /** The constant of ADDI, ANDI, DSLL, LUI, ..., with its sign (#-8 gives -8). */
     public long getImmediate() {
-        if (!opcode.isIntegerArithmetic()) {
+        if (!opcode.isIntegerImmediate()) {
             throw new IllegalStateException(opcode + " has no immediate");
         }
         return immediate;
@@ -285,13 +336,18 @@ public final class Instruction {
         }
     }
 
-    /** The instruction in a clean, standard form, e.g. "L.D F0, 8(R1)". Handy for the GUI. */
+    /**
+     * The instruction in a clean, standard form, e.g. "L.D F0, 8(R1)". Handy for the GUI.
+     * The name is the one the user wrote (e.g. "DADDIU R1, R2, #3" stays DADDIU).
+     */
     @Override
     public String toString() {
-        String m = opcode.mnemonic();
+        String m = mnemonic;
         return switch (opcode.format()) {
             case FP_ARITHMETIC -> m + " " + destination + ", " + source1 + ", " + source2;
             case INTEGER_IMMEDIATE -> m + " " + destination + ", " + source1 + ", #" + immediate;
+            case INTEGER_REGISTER -> m + " " + destination + ", " + source1 + ", " + source2;
+            case INTEGER_UPPER -> m + " " + destination + ", #" + immediate;
             case LOAD -> m + " " + destination + ", " + offset + "(" + source1 + ")";
             case STORE -> m + " " + source2 + ", " + offset + "(" + source1 + ")";
             case BRANCH_COMPARE -> m + " " + source1 + ", " + source2 + ", " + branchLabel;
