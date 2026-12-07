@@ -12,7 +12,9 @@ import java.util.Objects;
  *
  *   Type            Example             destination  source1     source2      extra
  *   FP arithmetic   ADD.D F2, F0, F6    F2           F0          F6
- *   ADDI / SUBI     ADDI R1, R1, #8     R1           R1          -            immediate = 8
+ *   ADDI, ANDI, ... ADDI R1, R1, #8     R1           R1          -            immediate = 8
+ *   LUI             LUI R1, #42         R1           -           -            immediate = 42
+ *   DADD, AND, ...  DSUB R4, R3, R2     R4           R3          R2
  *   Load            L.D F0, 8(R1)       F0           R1 (base)   -            offset = 8
  *   Store           S.D F2, 0(R1)       -            R1 (base)   F2 (value)   offset = 0
  *   BEQ / BNE       BNE R1, R2, LOOP    -            R1          R2           branch target
@@ -70,13 +72,31 @@ public final class Instruction {
         return new Instruction(op, fd, fs, ft, 0, 0, null, -1, index, lineNumber, sourceText);
     }
 
-    /** ADDI Rd, Rs, #imm or SUBI Rd, Rs, #imm. */
+    /** Integer with a constant: ADDI Rd, Rs, #imm (also SUBI, ANDI, ORI, XORI, SLTI, SLTIU, DSLL, ...). */
     public static Instruction integerImmediate(Opcode op, Register rd, Register rs, long immediate,
                                                int index, int lineNumber, String sourceText) {
         requireFormat(op, Opcode.Format.INTEGER_IMMEDIATE);
         requireType(op, rd, Register.Type.INTEGER, "destination");
         requireType(op, rs, Register.Type.INTEGER, "source");
         return new Instruction(op, rd, rs, null, immediate, 0, null, -1, index, lineNumber, sourceText);
+    }
+
+    /** LUI Rd, #imm: loads the constant into the upper bits (Rd = imm << 16). */
+    public static Instruction upperImmediate(Opcode op, Register rd, long immediate,
+                                             int index, int lineNumber, String sourceText) {
+        requireFormat(op, Opcode.Format.INTEGER_UPPER);
+        requireType(op, rd, Register.Type.INTEGER, "destination");
+        return new Instruction(op, rd, null, null, immediate, 0, null, -1, index, lineNumber, sourceText);
+    }
+
+    /** Integer with two registers: DADD Rd, Rs, Rt (also DSUB, DMUL, DDIV, AND, OR, XOR, NOR, SLT, ...). */
+    public static Instruction integerRegister(Opcode op, Register rd, Register rs, Register rt,
+                                              int index, int lineNumber, String sourceText) {
+        requireFormat(op, Opcode.Format.INTEGER_REGISTER);
+        requireType(op, rd, Register.Type.INTEGER, "destination");
+        requireType(op, rs, Register.Type.INTEGER, "first source");
+        requireType(op, rt, Register.Type.INTEGER, "second source");
+        return new Instruction(op, rd, rs, rt, 0, 0, null, -1, index, lineNumber, sourceText);
     }
 
     /** Loads: L.D Ft, offset(Rbase), and LW, LD, L.S. */
@@ -188,9 +208,9 @@ public final class Instruction {
         return source2;
     }
 
-    /** The constant of ADDI/SUBI, with its sign (#-8 gives -8). */
+    /** The constant of ADDI, ANDI, DSLL, LUI, ..., with its sign (#-8 gives -8). */
     public long getImmediate() {
-        if (!opcode.isIntegerArithmetic()) {
+        if (!opcode.isIntegerImmediate()) {
             throw new IllegalStateException(opcode + " has no immediate");
         }
         return immediate;
@@ -292,6 +312,8 @@ public final class Instruction {
         return switch (opcode.format()) {
             case FP_ARITHMETIC -> m + " " + destination + ", " + source1 + ", " + source2;
             case INTEGER_IMMEDIATE -> m + " " + destination + ", " + source1 + ", #" + immediate;
+            case INTEGER_REGISTER -> m + " " + destination + ", " + source1 + ", " + source2;
+            case INTEGER_UPPER -> m + " " + destination + ", #" + immediate;
             case LOAD -> m + " " + destination + ", " + offset + "(" + source1 + ")";
             case STORE -> m + " " + source2 + ", " + offset + "(" + source1 + ")";
             case BRANCH_COMPARE -> m + " " + source1 + ", " + source2 + ", " + branchLabel;

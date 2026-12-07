@@ -198,6 +198,15 @@ public final class InstructionParser {
             throw new IllegalArgumentException(unknownInstructionMessage(mnemonic, operandText));
         }
         List<String> ops = splitOperands(operandText);
+
+        // "ADD F2, F0, F4" written without ".D" means the FP instruction ADD.D (same for SUB, MUL, DIV).
+        if (op.format() == Opcode.Format.INTEGER_REGISTER && !ops.isEmpty()
+                && ops.get(0).toUpperCase(Locale.ROOT).startsWith("F")) {
+            Opcode fpVersion = Opcode.fromMnemonic(mnemonic + ".D");
+            if (fpVersion != null) {
+                op = fpVersion;
+            }
+        }
         checkOperandCount(op, ops);
 
         try {
@@ -210,7 +219,16 @@ public final class InstructionParser {
                 case INTEGER_IMMEDIATE -> Instruction.integerImmediate(op,
                         parseRegister(ops.get(0), Register.Type.INTEGER),
                         parseRegister(ops.get(1), Register.Type.INTEGER),
-                        parseImmediate(ops.get(2)),
+                        parseImmediate(ops.get(2), op),
+                        index, lineNumber, code);
+                case INTEGER_UPPER -> Instruction.upperImmediate(op,
+                        parseRegister(ops.get(0), Register.Type.INTEGER),
+                        parseImmediate(ops.get(1)),
+                        index, lineNumber, code);
+                case INTEGER_REGISTER -> Instruction.integerRegister(op,
+                        parseRegister(ops.get(0), Register.Type.INTEGER),
+                        parseRegister(ops.get(1), Register.Type.INTEGER),
+                        parseRegister(ops.get(2), Register.Type.INTEGER),
                         index, lineNumber, code);
                 case LOAD -> {
                     Register destination = parseRegister(ops.get(0), op.dataRegisterType());
@@ -281,6 +299,15 @@ public final class InstructionParser {
             throw new IllegalArgumentException(wrongRegisterMessage(expected, token));
         }
         return r;
+    }
+
+    /** Reads the constant of an instruction. A shift amount (DSLL, DSRL, DSRA) must be 0-63. */
+    static long parseImmediate(String token, Opcode op) {
+        long value = parseImmediate(token);
+        if (op.isShiftImmediate() && (value < 0 || value > 63)) {
+            throw new IllegalArgumentException("shift amount must be between 0 and 63 but found '" + token + "'");
+        }
+        return value;
     }
 
     /** Reads a number like "#8", "#-4", "#0x10" or "8". */
@@ -375,6 +402,8 @@ public final class InstructionParser {
         return switch (op.format()) {
             case FP_ARITHMETIC -> m + " F2, F0, F4";
             case INTEGER_IMMEDIATE -> m + " R1, R2, #8";
+            case INTEGER_REGISTER -> m + " R1, R2, R3";
+            case INTEGER_UPPER -> m + " R1, #42";
             case LOAD, STORE -> m + " " + r + "2, 8(R1)";
             case BRANCH_COMPARE -> m + " R1, R2, LABEL";
             case BRANCH_ZERO -> m + " R1, LABEL";

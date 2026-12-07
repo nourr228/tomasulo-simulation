@@ -102,6 +102,38 @@ public final class OperationsModuleTest {
     }
 
     private static void integerArithmetic() {
+        InstructionParser daddParser = new InstructionParser();
+        equal(7L, Operations.execute(instruction(daddParser, "DADD R1, R2, R3"),
+                MemoryValue.ofLong(3), MemoryValue.ofLong(4)).asLong());
+        equal(-1L, Operations.execute(instruction(daddParser, "DSUB R1, R2, R3"),
+                MemoryValue.ofLong(3), MemoryValue.ofLong(4)).asLong());
+        equal(9L, Operations.execute(instruction(daddParser, "DSUBU R1, R2, R3"), 12, 3).asLong());
+        equal(0b1000L, Operations.execute(instruction(daddParser, "AND R1, R2, R3"),
+                MemoryValue.ofLong(0b1100), MemoryValue.ofLong(0b1010)).asLong());
+        equal(0b1110L, Operations.execute(instruction(daddParser, "OR R1, R2, R3"),
+                MemoryValue.ofLong(0b1100), MemoryValue.ofLong(0b1010)).asLong());
+        // Every integer instruction from Lectures 1-2-3
+        equal(12L, Operations.execute(instruction(daddParser, "DMUL R1, R2, R3"), 3, 4).asLong());
+        equal(-3L, Operations.execute(instruction(daddParser, "DDIV R1, R2, R3"), -7, 2).asLong());
+        equal(0L, Operations.execute(instruction(daddParser, "DDIV R1, R2, R3"), 7, 0).asLong());
+        equal(0b0110L, Operations.execute(instruction(daddParser, "XOR R1, R2, R3"), 0b1100, 0b1010).asLong());
+        equal(~0b1110L, Operations.execute(instruction(daddParser, "NOR R1, R2, R3"), 0b1100, 0b1010).asLong());
+        equal(1L, Operations.execute(instruction(daddParser, "SLT R1, R2, R3"), -1, 2).asLong());
+        equal(0L, Operations.execute(instruction(daddParser, "SLTU R1, R2, R3"), -1, 2).asLong());
+        equal(40L, Operations.execute(instruction(daddParser, "DSLLV R1, R2, R3"), 5, 3).asLong());
+        equal(Long.MAX_VALUE, Operations.execute(instruction(daddParser, "DSRLV R1, R2, R3"), -1, 1).asLong());
+        equal(-1L, Operations.execute(instruction(daddParser, "DSRAV R1, R2, R3"), -2, 1).asLong());
+        equal(0b1000L, Operations.execute(instruction(daddParser, "ANDI R1, R2, #10"), 0b1100, 0).asLong());
+        equal(0b1110L, Operations.execute(instruction(daddParser, "ORI R1, R2, #10"), 0b1100, 0).asLong());
+        equal(0b0110L, Operations.execute(instruction(daddParser, "XORI R1, R2, #10"), 0b1100, 0).asLong());
+        equal(1L, Operations.execute(instruction(daddParser, "SLTI R1, R2, #5"), 4, 0).asLong());
+        equal(0L, Operations.execute(instruction(daddParser, "SLTIU R1, R2, #5"), -4, 0).asLong());
+        equal(160L, Operations.execute(instruction(daddParser, "DSLL R1, R2, #5"), 5, 0).asLong());
+        equal(2L, Operations.execute(instruction(daddParser, "DSRL R1, R2, #2"), 8, 0).asLong());
+        equal(-2L, Operations.execute(instruction(daddParser, "DSRA R1, R2, #2"), -8, 0).asLong());
+        equal(42L << 16, Operations.execute(instruction(daddParser, "LUI R1, #42"),
+                MemoryValue.ofLong(0), null).asLong());
+
         InstructionParser parser = new InstructionParser();
         equal(24L, Operations.execute(instruction(parser, "ADDI R1, R2, #8"),
                 MemoryValue.ofLong(16), null).asLong());
