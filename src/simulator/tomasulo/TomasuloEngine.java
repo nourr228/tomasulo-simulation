@@ -105,7 +105,11 @@ public final class TomasuloEngine implements SimulationEngine {
             if (station == null) { log("Issue stalled: " + type + " stations full"); return; }
             if (inst.isBranch() && checkpoint != null) return;
             // Capture source operands before changing the destination mapping.
-            station.allocate(task, registers.capture(inst.getSource1()), registers.capture(inst.getSource2()),
+            // LUI has no source registers; use a ready zero operand for Operations.
+            Operand first = inst.getOpcode() == Opcode.LUI
+                    ? new Operand(MemoryValue.ofLong(0), null)
+                    : registers.capture(inst.getSource1());
+            station.allocate(task, first, registers.capture(inst.getSource2()),
                     config.latency(inst.getOpcode()));
             task.station = station.name;
             if (inst.isBranch()) checkpoint = new BranchCheckpoint(task.id, registers);

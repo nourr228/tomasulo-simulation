@@ -41,8 +41,8 @@ public record SimulationConfig(int addStationCount, int mulStationCount,
         var times = new EnumMap<Opcode, Integer>(Opcode.class);
         for (Opcode op : Opcode.values()) times.put(op, switch (op) {
             case ADD_S, ADD_D, SUB_S, SUB_D -> 2;
-            case MUL_S, MUL_D -> 4;
-            case DIV_S, DIV_D -> 10;
+            case MUL_S, MUL_D, DMUL -> 4;
+            case DIV_S, DIV_D, DDIV -> 10;
             default -> 1;
         });
         return new SimulationConfig(3, 2, 2, 1, times,
