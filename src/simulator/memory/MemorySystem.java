@@ -43,6 +43,7 @@ public final class MemorySystem {
         private final long sequence;
         private final Instruction instruction;
         private final long issuedCycle;
+        private final int extraExecutionCycles;
         private State state = State.WAITING;
         private Integer address;
         private MemoryValue storeValue;
@@ -53,11 +54,12 @@ public final class MemorySystem {
         private long remainingCycles;
         private DataCache.AccessTiming timing;
 
-        private Entry(String slot, long sequence, Instruction instruction, long issuedCycle) {
+        private Entry(String slot, long sequence, Instruction instruction, long issuedCycle, int extraExecutionCycles) {
             this.slot = slot;
             this.sequence = sequence;
             this.instruction = instruction;
             this.issuedCycle = issuedCycle;
+            this.extraExecutionCycles = extraExecutionCycles;
         }
     }
 
@@ -82,6 +84,12 @@ public final class MemorySystem {
      * An ID from a full-buffer attempt may be retried; a successfully issued ID must never be reused.
      */
     public boolean issue(long sequence, Instruction instruction) {
+        return issue(sequence, instruction, 0);
+    }
+
+    /** Optional opcode-specific delay, counted in the same memory execution interval. */
+    public boolean issue(long sequence, Instruction instruction, int extraExecutionCycles) {
+        if (extraExecutionCycles < 0) throw new IllegalArgumentException("Negative execution delay");
         Objects.requireNonNull(instruction, "instruction");
         if (!instruction.isMemory()) {
             throw new IllegalArgumentException("Only loads and stores can enter memory buffers");
@@ -93,7 +101,7 @@ public final class MemorySystem {
         if (slot == null) {
             return false;
         }
-        entries.put(sequence, new Entry(slot, sequence, instruction, cycle));
+        entries.put(sequence, new Entry(slot, sequence, instruction, cycle, extraExecutionCycles));
         lastIssuedSequence = sequence;
         return true;
     }
@@ -173,7 +181,7 @@ public final class MemorySystem {
                     entry.state = State.EXECUTING;
                     entry.startedCycle = cycle;
                     entry.timing = cache.preview(entry.address, entry.instruction.getOpcode().memoryBytes());
-                    entry.remainingCycles = entry.timing.cycles();
+                    entry.remainingCycles = Math.addExact(entry.timing.cycles(), entry.extraExecutionCycles);
                     break;
                 }
             }

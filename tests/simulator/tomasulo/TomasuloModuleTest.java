@@ -13,7 +13,7 @@ public final class TomasuloModuleTest {
         if (!condition) throw new AssertionError(message);
     }
     private static SimulationConfig config(Map<Register, MemoryValue> registers, Map<Integer, MemoryValue> memory,
-                                           Map<Opcode, Integer> overrides, int adds, int muls, int ints, int loads, int stores) {
+            Map<Opcode, Integer> overrides, int adds, int muls, int ints, int loads, int stores) {
         var defaults = SimulationConfig.defaults();
         var latencies = new EnumMap<Opcode, Integer>(Opcode.class);
         latencies.putAll(defaults.latencies()); latencies.putAll(overrides);
@@ -105,7 +105,7 @@ public final class TomasuloModuleTest {
         mem(e,0,Opcode.L_D,d(10)); drain(e);
         check(e.getCurrentCycle()==originalCycles,"Reset determinism");
         System.out.println("PASS project loop, predictor and reset ("+originalCycles+" cycles)");
-        // Run the same loop with minimum station/buffer capacity and longer memory preparation.
+        // Run the same loop with minimum station/buffer capacity and longer memory execution.
         e = run(loop, config(loopConfig.initialRegisters(), loopConfig.initialMemory(),
                 Map.of(Opcode.L_D, 3, Opcode.S_D, 2, Opcode.BNE, 5),1,1,1,1,1));
         integer(e,1,32);
@@ -114,17 +114,75 @@ public final class TomasuloModuleTest {
         e = run("L.D F0,0(R0)",config(Map.of(),Map.of(0,d(6)),Map.of(Opcode.L_D,3),1,1,1,1,1));
         fp(e,0,6);
         var load = completed(e).get(0);
-        check(load.issueCycle()==1 && load.executionStart()==2 && load.executionEnd()==8 && load.writeResultCycle()==9,
-                "Separate address preparation and cache latency");
+        check(load.issueCycle()==1 && load.executionStart()==2 && load.executionEnd()==7 && load.writeResultCycle()==8,
+                "Unified opcode and cache latency");
         System.out.println("PASS minimum resources and configurable memory instruction latency");
 
 
         e = new TomasuloEngine();
         var allConfig = config(Map.of(f(4),d(2),f(6),d(5)),Map.of(0,d(10),8,d(20),16,d(30),24,d(40),40,MemoryValue.ofFloat(2),48,MemoryValue.ofInt(7),56,n(3)),Map.of(),3,2,2,3,3);
-        e.initialize(new InstructionParser().parseFile(java.nio.file.Path.of("instructions.txt")),allConfig);
+        e.initialize(new InstructionParser().parse("""
+ADDI R1, R0, #0
+ADDI R2, R0, #32
+LOOP:
+L.D F0, 0(R1)
+MUL.D F2, F0, F4
+ADD.D F2, F2, F6
+S.D F2, 0(R1)
+ADDI R1, R1, #8
+BNE R1, R2, LOOP
+L.S F8, 40(R0)
+LW R3, 48(R0)
+LD R4, 56(R0)
+SUB.D F10, F2, F6
+DIV.D F12, F10, F4
+ADD.S F14, F8, F8
+SUB.S F16, F14, F8
+MUL.S F18, F16, F8
+DIV.S F20, F18, F8
+SUBI R5, R4, #1
+SW R3, 64(R0)
+SD R4, 72(R0)
+S.S F20, 80(R0)
+BEQZ R5, SKIP
+ADDI R6, R6, #1
+SKIP:
+BNEZ R6, END
+BEQ R3, R4, END
+END:
+""", "fixed comprehensive fixture"),allConfig);
         drain(e); integer(e,1,32); integer(e,3,7); integer(e,4,3); integer(e,5,2); integer(e,6,1); fp(e,12,40); fp(e,20,2);
         mem(e,64,Opcode.LW,MemoryValue.ofInt(7)); mem(e,72,Opcode.LD,n(3)); mem(e,80,Opcode.L_S,MemoryValue.ofFloat(2));
-        System.out.println("PASS repository instructions.txt ("+e.getCurrentCycle()+" cycles)");
+        System.out.println("PASS comprehensive fixture ("+e.getCurrentCycle()+" cycles)");
+        // Default hit latency 1, miss penalty 8. No separate address cycle.
+        var defaults = SimulationConfig.defaults();
+        var unified = new SimulationConfig(3,2,2,1,defaults.latencies(),defaults.memoryConfig(),
+                Map.of(f(4),d(2),f(6),d(5)),Map.of(0,d(10),8,d(20)));
+        e = run("L.D F0,0(R0)\nL.D F2,8(R0)\nS.D F2,8(R0)\nS.D F4,16(R0)", unified);
+        trace = completed(e);
+        check(trace.get(0).issueCycle()==1 && trace.get(0).executionStart()==2 && trace.get(0).executionEnd()==10,
+                "Cold load must start next cycle and take nine cycles");
+        check(trace.get(1).executionStart()==11 && trace.get(1).executionEnd()==11,
+                "Warm load must take one cycle");
+        check(trace.get(2).executionStart()>trace.get(1).writeResultCycle(),
+                "Store started before its data was ready");
+        check(trace.get(2).executionEnd()==trace.get(2).executionStart(), "Store hit must take one cycle");
+        check(trace.get(3).executionEnd()-trace.get(3).executionStart()+1==9, "Store miss must take nine cycles");
+        mem(e,8,Opcode.L_D,d(20)); mem(e,16,Opcode.L_D,d(2));
+        e = new TomasuloEngine();
+        e.initialize(new InstructionParser().parse("MUL.D F2,F4,F6\nS.D F2,0(R0)","store readiness"),unified);
+        e.nextCycle(); e.nextCycle(); e.nextCycle();
+        var waitingStore=e.getState().storeBuffers().get(0);
+        check(waitingStore.address()==0 && waitingStore.storeValue()==null, "Known address should be resolved while waiting for store data");
+        check(e.getState().instructions().get(1).executionStart()==-1 && waitingStore.remainingCycles()==0,
+                "Store must not start while waiting for data");
+        drain(e);
+        trace=completed(e);
+        check(trace.get(1).executionStart()==trace.get(0).writeResultCycle()+1,"Store starts after producer broadcast");
+        check(trace.get(1).executionEnd()-trace.get(1).executionStart()+1==9,"Cold store latency");
+        mem(e,0,Opcode.L_D,d(10));
+        System.out.println("PASS unified memory timing, hit/miss for loads/stores, and store-data readiness");
+
         System.out.println("PASS Module 1: " + checks + " checks");
     }
 }

@@ -93,10 +93,10 @@ public final class TomasuloEngine implements SimulationEngine {
         DynamicInstruction task = pendingIssue;
         Instruction inst = task.instruction();
         if (inst.isMemory()) {
-            if (!memory.issue(task.id, inst)) { log("Issue stalled: memory buffer full"); return; }
+            if (!memory.issue(task.id, inst, config.latency(inst.getOpcode()) - 1)) { log("Issue stalled: memory buffer full"); return; }
             Operand base = registers.capture(inst.getBaseRegister());
             Operand data = inst.isStore() ? registers.capture(inst.getStoreValueRegister()) : null;
-            memoryOperands.put(task.id, new PendingMemoryOperands(task, base, data, config.latency(inst.getOpcode())));
+            memoryOperands.put(task.id, new PendingMemoryOperands(task, base, data));
             task.station = memory.getBuffer(task.id).slot();
         } else {
             StationType type = StationType.forOpcode(inst.getOpcode());
@@ -145,7 +145,7 @@ public final class TomasuloEngine implements SimulationEngine {
         }
         return resolved;
     }
-    /** Memory instruction latency models address preparation, before the separate M2 cache access. */
+    /** Resolve ready operands; M2 schedules the unified memory execution interval. */
     private void prepareMemory() {
         for (PendingMemoryOperands p : memoryOperands.values()) {
             long id = p.task.id;
@@ -159,18 +159,10 @@ public final class TomasuloEngine implements SimulationEngine {
                 p.authorized = true;
             }
             if (!p.addressResolved && p.base.ready()) {
-                if (p.preparationRemaining > 0) {
-                    if (p.task.start == -1) {
-                        p.task.start = cycle;
-                        p.task.status = "PREPARING_ADDRESS";
-                    }
-                    p.preparationRemaining--;
-                } else {
-                    // M2 adds the parsed offset. Cache may start on the tick below.
-                    memory.resolveAddress(id, p.base.value.asLong());
-                    p.addressResolved = true;
-                    p.task.status = "WAITING_MEMORY";
-                }
+                // Resolve addresses early for conflict detection, without an extra timed stage.
+                memory.resolveAddress(id, p.base.value.asLong());
+                p.addressResolved = true;
+                p.task.status = "WAITING_MEMORY";
             }
         }
     }
@@ -186,6 +178,12 @@ public final class TomasuloEngine implements SimulationEngine {
     private void advanceMemory() {
         for (MemorySystem.Completion result : memory.tick()) {
             DynamicInstruction task = history.get(result.sequence());
+            if (task.start == -1) {
+                // A one-cycle hit can start and finish inside the same tick.
+                task.start = cycle - result.timing().cycles()
+                        - (config.latency(task.instruction().getOpcode()) - 1L) + 1;
+                log("Execution started: " + task.station + " #" + task.id);
+            }
             task.end = cycle;
             if (task.instruction().isLoad()) {
                 task.status = "WAITING_CDB";
@@ -200,7 +198,14 @@ public final class TomasuloEngine implements SimulationEngine {
         for (MemorySystem.BufferEntry b : memory.getStoreBuffers()) updateMemoryStatus(b);
     }
     private void updateMemoryStatus(MemorySystem.BufferEntry entry) {
-        if (entry.state() == MemorySystem.State.EXECUTING) history.get(entry.sequence()).status = "EXECUTING_MEMORY";
+        if (entry.state() == MemorySystem.State.EXECUTING) {
+            DynamicInstruction task = history.get(entry.sequence());
+            if (task.start == -1) {
+                task.start = entry.startedCycle();
+                log("Execution started: " + task.station + " #" + task.id);
+            }
+            task.status = "EXECUTING_MEMORY";
+        }
     }
     private void writeResult() {
         CommonDataBus.Result result = bus.select(cycle);
@@ -277,7 +282,7 @@ public final class TomasuloEngine implements SimulationEngine {
                 s.name, s.type.name(), s.status.name(), s.task == null ? null : s.task.id,
                 s.task == null ? null : s.task.instruction(), operandView(s.first), operandView(s.second), s.remaining)).toList();
         var memoryViews = memoryOperands.values().stream().map(p -> new SimulationState.MemoryDependencyView(
-                p.task.id, operandView(p.base), operandView(p.storeData), p.preparationRemaining, blocked(p.task.id))).toList();
+                p.task.id, operandView(p.base), operandView(p.storeData), 0, blocked(p.task.id))).toList();
         Map<Integer, Integer> counters = new TreeMap<>();
         for (Instruction instruction : program.getInstructions()) {
             if (instruction.isBranch()) counters.put(instruction.getIndex(), branches.getPredictor().getState(instruction.getIndex()));
