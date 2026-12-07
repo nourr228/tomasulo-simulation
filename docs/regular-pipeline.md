@@ -9,11 +9,10 @@ time: either this one or Tomasulo (M1). Each run needs its own `MemorySystem` an
 
 | File | Responsibility |
 | --- | --- |
-| `PipelineConfig.java` | User latencies for every instruction type: FP ADD/SUB, MUL (FP and integer), DIV (FP and integer), other integer instructions, loads, stores, branches. |
+| `PipelineConfig.java` | User latencies. `PipelineConfig.userEntered()` plus `setLatency(opcode, cycles)` gives every instruction its own latency, with no defaults (used by `Main`). The group constructors (FP ADD/SUB, MUL, DIV, integer, load, store, branch) remain for tests. |
 | `RegisterFile.java` | 32 integer registers (long) and 32 FP registers (double). R0 is always 0. |
 | `PipelineInstruction.java` | One fetched instruction: its stage, values, and its row in the timing table. |
 | `RegularPipeline.java` | The engine. `step()` simulates one cycle and `run(max)` runs to the end. |
-| `PipelineDemo.java` | Runs the project's example loop and prints the table, registers, cache, and memory. |
 | `tests/simulator/pipeline/RegularPipelineTest.java` | Timing checks, including Practice Assignment 7 (a), the predictor state diagram, and user latencies. |
 
 ## How to use it (M6 GUI)
@@ -98,5 +97,5 @@ own prediction bits so it can start at `11` and follow the lecture's diagram.
 
 The M2 module provides a fully associative cache with LRU replacement, write-through, and
 write-allocate. The cache starts empty. Memory is byte-addressed and big-endian.
-`PipelineDemo.loadInitialMemory` stores the clarifications' values 4, 2, 3, 6, 5, 10, 7, 8, 9, 9 as
-doubles in bytes 0-79 (8 bytes each).
+The clarifications' example memory holds the values 4, 2, 3, 6, 5, 10, 7, 8, 9, 9 as doubles in
+bytes 0-79 (8 bytes each); how memory is filled before a run is up to the runner (`Main`) or the GUI.

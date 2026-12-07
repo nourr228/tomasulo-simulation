@@ -30,6 +30,7 @@ public class RegularPipelineTest {
         predictorStateTable();
         loadStoreAndBranchLatencies();
         predictNotTakenMode();
+        latencyPerInstruction();
         System.out.println("PASS Module 5: " + checks + " checks");
     }
 
@@ -411,6 +412,25 @@ public class RegularPipelineTest {
         row(b, 1, 2, "IF ID EX MEM WB");            // predicted taken: the target is fetched next cycle
         equal(0L, b.getRegisters().getInt(1));
         equal(2L, b.getRegisters().getInt(2));
+    }
+
+    /** Each instruction can have its own latency: ADD.D and SUB.D are no longer forced to share one. */
+    private static void latencyPerInstruction() {
+        PipelineConfig config = new PipelineConfig(1, 1, 1, 1)
+                .setLatency(Opcode.ADD_D, 2)
+                .setLatency(Opcode.SUB_D, 4);
+        check(config.hasLatency(Opcode.ADD_D), "ADD.D has its own latency");
+        check(!config.hasLatency(Opcode.MUL_D), "MUL.D falls back to the group value");
+        equal(4, config.getLatency(Opcode.SUB_D));
+
+        RegularPipeline p = run("""
+                ADD.D F2, F4, F6
+                SUB.D F8, F4, F6
+                MUL.D F10, F4, F6
+                """, config, 1, 0);
+        row(p, 0, 1, "IF ID A1 A2 MEM WB");
+        row(p, 1, 2, "IF ID A1 A2 A3 A4 MEM WB");
+        row(p, 2, 3, "IF ID M1 MEM WB");
     }
 
     // ---------- Helpers ----------

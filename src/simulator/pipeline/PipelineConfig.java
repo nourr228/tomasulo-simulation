@@ -1,5 +1,10 @@
 package simulator.pipeline;
 
+import java.util.EnumMap;
+import java.util.Map;
+
+import simulator.model.Opcode;
+
 /**
  * Execution latencies (in cycles) entered by the user for the regular pipeline.
  * The project lets the user enter the "execution latency for each type of instruction".
@@ -16,6 +21,9 @@ package simulator.pipeline;
  * Loads and stores then spend the cache time in MEM (hit latency, plus the miss penalty on a miss).
  * A branch is still resolved in ID (lecture), so its latency only sets how long it uses the
  * integer unit in EX.
+ *
+ * A latency can also be set for ONE instruction (opcode) with setLatency, e.g. ADD.D = 2 and
+ * SUB.D = 3. That value wins over the group value above; opcodes without one use the group value.
  */
 public class PipelineConfig {
 
@@ -26,6 +34,7 @@ public class PipelineConfig {
     private final int loadLatency;
     private final int storeLatency;
     private final int branchLatency;
+    private final Map<Opcode, Integer> opcodeLatencies = new EnumMap<>(Opcode.class);
 
     /** All seven latencies, as entered by the user. */
     public PipelineConfig(int addSubLatency, int mulLatency, int divLatency, int integerLatency,
@@ -41,6 +50,25 @@ public class PipelineConfig {
         this.loadLatency = loadLatency;
         this.storeLatency = storeLatency;
         this.branchLatency = branchLatency;
+    }
+
+    /**
+     * No latencies yet: every instruction the code uses must then be given its own latency
+     * with setLatency (this is what Main does with the values the user types). Running an
+     * instruction that has no latency is an error, never a hidden default.
+     */
+    public static PipelineConfig userEntered() {
+        return new PipelineConfig();
+    }
+
+    private PipelineConfig() {
+        this.addSubLatency = 0;
+        this.mulLatency = 0;
+        this.divLatency = 0;
+        this.integerLatency = 0;
+        this.loadLatency = 0;
+        this.storeLatency = 0;
+        this.branchLatency = 0;
     }
 
     /** Short form: loads, stores and branches take 1 EX cycle, as in the lecture's integer unit. */
@@ -74,5 +102,24 @@ public class PipelineConfig {
 
     public int getBranchLatency() {
         return branchLatency;
+    }
+
+    /** Sets the EX latency of one instruction (opcode); it wins over the group value. */
+    public PipelineConfig setLatency(Opcode opcode, int cycles) {
+        if (cycles < 1) {
+            throw new IllegalArgumentException("Every latency must be at least 1 cycle");
+        }
+        opcodeLatencies.put(opcode, cycles);
+        return this;
+    }
+
+    /** True if a latency was set for this exact opcode with setLatency. */
+    public boolean hasLatency(Opcode opcode) {
+        return opcodeLatencies.containsKey(opcode);
+    }
+
+    /** The latency set for this exact opcode with setLatency (only valid if hasLatency is true). */
+    public int getLatency(Opcode opcode) {
+        return opcodeLatencies.get(opcode);
     }
 }

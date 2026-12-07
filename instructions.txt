@@ -1,6 +1,7 @@
-MUL R3, R1, R2
-ADD R5, R3, R4
-ADD R7, R2, R6
-ADD R10, R8, R9
-MUL R11, R7, R10
-ADD R5, R5, R11
+L.D   F4, 0(R2)
+
+MUL.D F0, F4, F6
+
+xor R2,r4,r5
+
+S.D   F2, 0(R2)

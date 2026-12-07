@@ -544,6 +544,18 @@ public class RegularPipeline {
 
     /** Number of EX cycles of the instruction. */
     private int latencyOf(Instruction in) {
+        int cycles = groupLatencyOf(in);
+        if (cycles < 1) {
+            throw new IllegalStateException("No latency was entered for " + in.getMnemonic());
+        }
+        return cycles;
+    }
+
+    /** The latency for this instruction: its own value if one was set, else its group's (0 = none). */
+    private int groupLatencyOf(Instruction in) {
+        if (config.hasLatency(in.getOpcode())) {
+            return config.getLatency(in.getOpcode());   // latency entered for this exact instruction
+        }
         String unit = unitOf(in);
         if (unit.equals("ADD")) {
             return config.getAddSubLatency();
