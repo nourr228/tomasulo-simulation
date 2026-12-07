@@ -31,8 +31,9 @@ import simulator.pipeline.RegularPipeline;
  *     F4 = 2.5
  *
  * When it starts, it asks in the terminal for the latency of every instruction in the code
- * (and for the cache hit latency and miss penalty if the code uses memory). There are no
- * default latencies: every value comes from what the user types.
+ * (and, if the code uses memory, for the total cache size, the cache block size, the cache hit
+ * latency and the miss penalty). There are no default latencies: every value comes from what
+ * the user types.
  */
 public class Main {
 
@@ -42,15 +43,17 @@ public class Main {
 
     // Memory and cache (sizes in bytes)
     static final int MEMORY_SIZE = 1024;
-    static final int CACHE_SIZE = 64;
-    static final int BLOCK_SIZE = 8;
+    // Cache sizes used only when the code has no loads or stores (the cache is never accessed then).
+    // Otherwise the user enters the total cache size and the block size.
+    static final int UNUSED_CACHE_SIZE = 64;
+    static final int UNUSED_BLOCK_SIZE = 8;
 
     static final int MAX_CYCLES = 10000;      // stops an infinite loop
 
     // Branch prediction. PREDICT_NOT_TAKEN: every branch is predicted not taken (static).
     // TWO_BIT_DYNAMIC: 2-bit predictor starting at 11 (the project clarifications).
     // Either way, the branch outcome is known at the end of ID.
-    static final RegularPipeline.BranchPrediction BRANCH_PREDICTION = RegularPipeline.BranchPrediction.PREDICT_NOT_TAKEN;
+    static final RegularPipeline.BranchPrediction BRANCH_PREDICTION = RegularPipeline.BranchPrediction.TWO_BIT_DYNAMIC;
 
     public static void main(String[] args) {
         // 1) Read and parse the code. Another code file can be given on the command line:
@@ -89,13 +92,19 @@ public class Main {
         }
         // The cache only matters if the code reads or writes memory. Without loads and stores
         // the cache is never used, so its latencies are not asked (and never affect the result).
+        int cacheSize = UNUSED_CACHE_SIZE;
+        int blockSize = UNUSED_BLOCK_SIZE;
         int hitLatency = 1;
         int missPenalty = 0;
         if (usesMemory) {
             System.out.println("=== Cache ===");
+            cacheSize = askNumber(input, "Total cache size (bytes)", 1);
+            blockSize = askBlockSize(input, cacheSize);
             hitLatency = askNumber(input, "Cache hit latency", 1);
             missPenalty = askNumber(input, "Cache miss penalty", 0);
-            summary.append(" cache hit=").append(hitLatency).append(", miss penalty=").append(missPenalty);
+            summary.append(" cache size=").append(cacheSize).append(" bytes, block size=").append(blockSize)
+                    .append(" bytes (").append(cacheSize / blockSize).append(" lines), cache hit=")
+                    .append(hitLatency).append(", miss penalty=").append(missPenalty);
         }
         System.out.println();
         System.out.println(summary.toString().replaceAll(",$", ""));
@@ -112,7 +121,7 @@ public class Main {
         }
 
         // 3) Memory filled with random values 1-10; the cache starts empty
-        MemoryConfig memoryConfig = new MemoryConfig(MEMORY_SIZE, CACHE_SIZE, BLOCK_SIZE,
+        MemoryConfig memoryConfig = new MemoryConfig(MEMORY_SIZE, cacheSize, blockSize,
                 hitLatency, missPenalty, 1, 1);
         MemorySystem memory = new MemorySystem(memoryConfig);
         fillMemoryWithRandomValues(memory, onlyIntegerLoads(program));
@@ -163,7 +172,7 @@ public class Main {
      */
     static int askNumber(Scanner input, String label, int minimum) {
         while (true) {
-            System.out.print(String.format("  %-20s: ", label));
+            System.out.print(String.format("  %-26s: ", label));
             if (!input.hasNextLine()) {
                 System.out.println();
                 System.out.println("No value was entered for " + label + ". Stopping.");
@@ -179,6 +188,22 @@ public class Main {
                 // fall through to the message below
             }
             System.out.println("    Please enter a whole number of at least " + minimum + ".");
+        }
+    }
+
+    /**
+     * Asks for the cache block size and asks again until it fits the cache and the memory
+     * (MemoryConfig checks that the cache size is a whole number of blocks).
+     */
+    static int askBlockSize(Scanner input, int cacheSize) {
+        while (true) {
+            int blockSize = askNumber(input, "Cache block size (bytes)", 1);
+            try {
+                new MemoryConfig(MEMORY_SIZE, cacheSize, blockSize, 1, 0, 1, 1);   // only to validate the sizes
+                return blockSize;
+            } catch (IllegalArgumentException e) {
+                System.out.println("    " + e.getMessage() + ". Please enter another block size.");
+            }
         }
     }
 
@@ -351,7 +376,9 @@ public class Main {
 
     /** Prints the blocks in the cache, as bytes (least recently used first). */
     static void printCache(MemorySystem memory) {
-        System.out.println("=== Cache (" + CACHE_SIZE / BLOCK_SIZE + " lines of " + BLOCK_SIZE + " bytes) ===");
+        MemoryConfig config = memory.getConfig();
+        System.out.println("=== Cache (" + config.cacheSizeBytes() + " bytes: " + config.cacheLineCount()
+                + " lines of " + config.blockSizeBytes() + " bytes) ===");
         for (DataCache.CacheLine line : memory.getCacheLines()) {
             System.out.println("Block " + line.blockNumber() + " (address " + line.startAddress() + "): "
                     + line.bytes());
