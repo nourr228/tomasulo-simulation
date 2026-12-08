@@ -91,6 +91,12 @@ public final class DataCache {
 
     public ReadResult readBytes(int address, int length) {
         AccessTiming timing = preview(address, length);
+        return completeRead(address, length, timing);
+    }
+
+    /** Commit an already timed access; count the hit/miss decision made at start. */
+    ReadResult completeRead(int address, int length, AccessTiming timing) {
+        memory.checkRange(address, length);
         byte[] result = new byte[length];
         transfer(address, result, false);
         recordAccess(timing);
@@ -100,6 +106,12 @@ public final class DataCache {
     public AccessTiming writeBytes(int address, byte[] data) {
         Objects.requireNonNull(data, "data");
         AccessTiming timing = preview(address, data.length);
+        return completeWrite(address, data, timing);
+    }
+
+    /** Commit an already timed store, retaining the start-time classification. */
+    AccessTiming completeWrite(int address, byte[] data, AccessTiming timing) {
+        memory.checkRange(address, data.length);
         transfer(address, data, true);
         // Write-through keeps backing memory current, so evicting a line needs no dirty write-back.
         memory.writeBytes(address, data);

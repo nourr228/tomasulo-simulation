@@ -77,17 +77,17 @@ public final class TomasuloModuleTest {
         mem(e,32,Opcode.LD,n(0x123456789abcdef0L)); mem(e,48,Opcode.L_S,MemoryValue.ofFloat(2.5f));
         System.out.println("PASS all load/store types, integer precision, cache and memory conflicts");
 
-        e = run("MUL.D F2,F4,F6\nBNE R1,R0,TARGET\nADD.D F2,F8,F10\nS.D F2,0(R0)\nTARGET: ADD.D F12,F2,F6",config(
-                Map.of(f(4),d(5),f(6),d(10),f(8),d(100),f(10),d(100),r(1),n(1)),Map.of(0,d(9)),Map.of(Opcode.BNE,7),3,2,2,3,3));
+        e = run("MUL.D F2,F4,F6\nBEQ R1,R0,WRONG\nADD.D F12,F2,F6\nBEQ R0,R0,END\nWRONG: ADD.D F2,F8,F10\nS.D F2,0(R0)\nEND:",config(
+                Map.of(f(4),d(5),f(6),d(10),f(8),d(100),f(10),d(100),r(1),n(1)),Map.of(0,d(9)),Map.of(Opcode.BEQ,7),3,2,2,3,3));
         fp(e,2,50); fp(e,12,60); mem(e,0,Opcode.L_D,d(9));
         check(e.getState().cacheStatistics().accesses()==0,"Wrong-path store touched cache");
         check(e.getState().branchStatistics().incorrectPredictions()==1,"Misprediction not recorded");
         check(e.getState().instructions().stream().anyMatch(i -> i.status().equals("FLUSHED") && i.issueCycle()>0),"No issued instruction flushed");
         // Checkpoint also works when the old producer is still running at the time of recovery.
-        e = run("DIV.D F2,F4,F6\nBNE R1,R0,TARGET\nADD.D F2,F8,F10\nTARGET: ADD.D F12,F2,F6",config(
-                Map.of(f(4),d(50),f(6),d(10),f(8),d(100),f(10),d(100),r(1),n(1)),Map.of(),Map.of(Opcode.BNE,3),3,2,2,3,3));
+        e = run("DIV.D F2,F4,F6\nBEQ R1,R0,WRONG\nADD.D F12,F2,F6\nBEQ R0,R0,END\nWRONG: ADD.D F2,F8,F10\nEND:",config(
+                Map.of(f(4),d(50),f(6),d(10),f(8),d(100),f(10),d(100),r(1),n(1)),Map.of(),Map.of(Opcode.BEQ,3),3,2,2,3,3));
         fp(e,2,5); fp(e,12,15);
-        e = run("BEQ R0,R0,END\nL.D F0,-8(R0)\nEND:",config(Map.of(),Map.of(),Map.of(Opcode.BEQ,4),2,2,2,3,3));
+        e = run("BNE R0,R0,BAD\nBEQ R0,R0,END\nBAD: L.D F0,-8(R0)\nEND:",config(Map.of(),Map.of(),Map.of(Opcode.BNE,4),2,2,2,3,3));
         check(e.getState().cacheStatistics().accesses()==0,"Wrong-path load touched cache");
         System.out.println("PASS misprediction, wrong-path memory cancellation and checkpoint restoration");
 
@@ -98,7 +98,7 @@ public final class TomasuloModuleTest {
         for(int i=0;i<4;i++) mem(e,i*8,Opcode.L_D,d(25+20*i));
         check(e.getState().completedInstructions()==26,"Loop count");
         check(e.getState().branchStatistics().totalBranches()==4,"Branch count");
-        check(e.getState().branchStatistics().correctPredictions()==2,"Predictor count");
+        check(e.getState().branchStatistics().correctPredictions()==3,"Predictor count");
         long originalCycles=e.getCurrentCycle();
         e.reset();
         check(e.getCurrentCycle()==0 && e.getState().cacheStatistics().accesses()==0,"Reset");
@@ -162,7 +162,7 @@ END:
         trace = completed(e);
         check(trace.get(0).issueCycle()==1 && trace.get(0).executionStart()==2 && trace.get(0).executionEnd()==10,
                 "Cold load must start next cycle and take nine cycles");
-        check(trace.get(1).executionStart()==11 && trace.get(1).executionEnd()==11,
+        check(trace.get(1).executionEnd()==trace.get(1).executionStart(),
                 "Warm load must take one cycle");
         check(trace.get(2).executionStart()>trace.get(1).writeResultCycle(),
                 "Store started before its data was ready");

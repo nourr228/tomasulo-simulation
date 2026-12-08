@@ -27,7 +27,7 @@ public final class TomasuloEngine implements SimulationEngine {
         this.config = Objects.requireNonNull(config);
         cycle = 0; nextId = 1;
         registers = new RegisterFile(config.initialRegisters());
-        memory = new MemorySystem(config.memoryConfig());
+        memory = new MemorySystem(config.memoryConfig(), true);
         config.initialMemory().forEach(memory::preload);
         branches = new BranchControl(program);
         bus = new CommonDataBus();
@@ -39,7 +39,6 @@ public final class TomasuloEngine implements SimulationEngine {
         addStations(StationType.ADD, "A", config.addStationCount());
         addStations(StationType.MULTIPLY, "M", config.mulStationCount());
         addStations(StationType.INTEGER, "I", config.integerStationCount());
-        addStations(StationType.BRANCH, "B", config.branchStationCount());
         fillQueue();
     }
     private void addStations(StationType type, String prefix, int count) {
@@ -93,10 +92,29 @@ public final class TomasuloEngine implements SimulationEngine {
         DynamicInstruction task = pendingIssue;
         Instruction inst = task.instruction();
         if (inst.isMemory()) {
-            if (!memory.issue(task.id, inst, config.latency(inst.getOpcode()) - 1)) { log("Issue stalled: memory buffer full"); return; }
+            // Lecture 13: calculate addresses in issue order, then check older buffers.
+            // A stalled instruction remains at the head of the queue, with no rename/allocation.
             Operand base = registers.capture(inst.getBaseRegister());
+            if (!base.ready()) { log("Issue stalled: waiting for base register"); return; }
+            int address;
+            try {
+                address = memory.effectiveAddress(inst, base.value.asLong());
+            } catch (IllegalArgumentException ex) {
+                // An invalid predicted-path address must not fault before branch resolution.
+                if (blocked(task.id)) { log("Issue stalled: waiting for branch before address validation"); return; }
+                throw ex;
+            }
+            String conflict = memory.issueConflict(task.id, inst, address);
+            if (!conflict.isEmpty()) { log("Issue stalled: " + conflict); return; }
+            if (!memory.issue(task.id, inst, config.latency(inst.getOpcode()) - 1)) { log("Issue stalled: memory buffer full"); return; }
             Operand data = inst.isStore() ? registers.capture(inst.getStoreValueRegister()) : null;
-            memoryOperands.put(task.id, new PendingMemoryOperands(task, base, data));
+            var operands = new PendingMemoryOperands(task, base, data);
+            // Do not expose a predicted-path load to M2's scheduler until its branch resolves.
+            if (!blocked(task.id)) {
+                memory.resolveAddress(task.id, base.value.asLong());
+                operands.addressResolved = true;
+            }
+            memoryOperands.put(task.id, operands);
             task.station = memory.getBuffer(task.id).slot();
         } else {
             StationType type = StationType.forOpcode(inst.getOpcode());
@@ -105,7 +123,6 @@ public final class TomasuloEngine implements SimulationEngine {
             if (station == null) { log("Issue stalled: " + type + " stations full"); return; }
             if (inst.isBranch() && checkpoint != null) return;
             // Capture source operands before changing the destination mapping.
-            // LUI has no source registers; use a ready zero operand for Operations.
             Operand first = inst.getOpcode() == Opcode.LUI
                     ? new Operand(MemoryValue.ofLong(0), null)
                     : registers.capture(inst.getSource1());

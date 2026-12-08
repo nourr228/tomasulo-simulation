@@ -13,7 +13,8 @@ import simulator.model.Instruction;
  * The engine supplies register operands when ready; this module owns addresses, cache timing,
  * memory ordering, and load results. It does not change the register file or arbitrate the CDB.
  *
- * There is one data-cache port. The oldest eligible request uses it; a younger independent
+ * Tomasulo supports two active different-block requests; regular mode supports one.
+ * The oldest eligible request uses a free port; a younger independent
  * request may bypass an older request waiting for operands. Stores need explicit authorization
  * from the engine, after all older branches are resolved, before they may change memory.
  */
@@ -66,13 +67,22 @@ public final class MemorySystem {
     private final MemoryConfig config;
     private final Memory memory;
     private final DataCache cache;
+    private final boolean lectureIssuePolicy;
     // Successful issues have increasing sequence numbers, so iteration is always in program order.
     private final Map<Long, Entry> entries = new LinkedHashMap<>();
-    private Entry active;
+    private final List<Entry> activeRequests = new ArrayList<>();
+    private final int maxConcurrentOperations;
     private long cycle;
     private long lastIssuedSequence = -1;
 
     public MemorySystem(MemoryConfig config) {
+        this(config, false);
+    }
+
+    /** Tomasulo opts in to address-based issue and independent-store ordering. */
+    public MemorySystem(MemoryConfig config, boolean lectureIssuePolicy) {
+        this.lectureIssuePolicy = lectureIssuePolicy;
+        this.maxConcurrentOperations = lectureIssuePolicy ? 2 : 1;
         this.config = Objects.requireNonNull(config, "config");
         memory = new Memory(config.memorySizeBytes());
         cache = new DataCache(memory, config); // Starts empty, even when main memory is preloaded.
@@ -128,9 +138,15 @@ public final class MemorySystem {
         if (entry.address != null) {
             throw new IllegalStateException("Address is already resolved for instruction " + sequence);
         }
+        int address = effectiveAddress(entry.instruction, baseValue);
+        entry.address = address;
+    }
+
+    /** Validate the byte range without allocating a buffer or touching the cache. */
+    public int effectiveAddress(Instruction instruction, long baseValue) {
         long effective;
         try {
-            effective = Math.addExact(baseValue, entry.instruction.getOffset());
+            effective = Math.addExact(baseValue, instruction.getOffset());
         } catch (ArithmeticException exception) {
             throw new IllegalArgumentException("Effective address overflows a 64-bit integer", exception);
         }
@@ -138,8 +154,22 @@ public final class MemorySystem {
             throw new IllegalArgumentException("Effective address is outside simulated memory: " + effective);
         }
         int address = (int) effective;
-        memory.checkRange(address, entry.instruction.getOpcode().memoryBytes());
-        entry.address = address;
+        memory.checkRange(address, instruction.getOpcode().memoryBytes());
+        return address;
+    }
+
+    /** Lecture 13: check active older buffers before issuing a memory instruction. */
+    public String issueConflict(long sequence, Instruction instruction, int address) {
+        for (Entry older : entries.values()) {
+            if (older.sequence >= sequence) break;
+            if (instruction.isLoad() && older.instruction.isLoad()) continue;
+            if (older.address == null) return "Waiting for older address " + older.sequence;
+            if (rangesOverlap(address, instruction.getOpcode().memoryBytes(),
+                    older.address, older.instruction.getOpcode().memoryBytes())) {
+                return "Address clash with older instruction " + older.sequence;
+            }
+        }
+        return "";
     }
 
     /** Supply store data after its register dependency is ready (SW/SD/S.S/S.D). */
@@ -169,50 +199,47 @@ public final class MemorySystem {
 
     /**
      * Advance exactly one cycle. Starting a request consumes its first access cycle immediately:
-     * an access with latency 1 issued in cycle 0 completes on tick 1. Completion cannot also start
-     * a second request in the same cycle. Returned events never publish directly to the CDB.
+     * an access with latency 1 issued in cycle 0 completes on tick 1. A port released by completion cannot start
+     * another request in the same cycle. Returned events never publish directly to the CDB.
      */
     public List<Completion> tick() {
         cycle++;
-        if (active == null) {
-            for (Entry entry : entries.values()) {
-                if (entry.state == State.WAITING && blockingReason(entry).isEmpty()) {
-                    active = entry;
-                    entry.state = State.EXECUTING;
-                    entry.startedCycle = cycle;
-                    entry.timing = cache.preview(entry.address, entry.instruction.getOpcode().memoryBytes());
-                    entry.remainingCycles = Math.addExact(entry.timing.cycles(), entry.extraExecutionCycles);
-                    break;
-                }
+        // Select before advancing: a port freed by completion is available next tick.
+        for (Entry entry : entries.values()) {
+            if (activeRequests.size() >= maxConcurrentOperations) break;
+            if (entry.state != State.WAITING || !blockingReason(entry).isEmpty()) continue;
+            entry.state = State.EXECUTING;
+            entry.startedCycle = cycle;
+            entry.timing = cache.preview(entry.address, entry.instruction.getOpcode().memoryBytes());
+            entry.remainingCycles = Math.addExact(entry.timing.cycles(), entry.extraExecutionCycles);
+            activeRequests.add(entry);
+        }
+        List<Entry> finished = new ArrayList<>();
+        for (Entry entry : activeRequests) {
+            if (--entry.remainingCycles == 0) finished.add(entry);
+        }
+        // Stable tie-break for simultaneous completions and cache replacement.
+        finished.sort(java.util.Comparator.comparingLong(entry -> entry.sequence));
+        List<Completion> results = new ArrayList<>();
+        for (Entry completed : finished) {
+            MemoryValue value;
+            if (completed.instruction.isLoad()) {
+                DataCache.ReadResult read = cache.completeRead(completed.address,
+                        completed.instruction.getOpcode().memoryBytes(), completed.timing);
+                value = MemoryValue.fromBytes(completed.instruction.getOpcode(), read.data());
+                completed.loadResult = value;
+                completed.state = State.READY;
+            } else {
+                value = completed.storeValue;
+                cache.completeWrite(completed.address, value.toBytes(), completed.timing);
+                entries.remove(completed.sequence);
             }
+            completed.completedCycle = cycle;
+            activeRequests.remove(completed);
+            results.add(new Completion(completed.sequence, completed.instruction,
+                    completed.address, value, cycle, completed.timing));
         }
-        if (active == null) {
-            return List.of();
-        }
-        active.remainingCycles--;
-        if (active.remainingCycles != 0) {
-            return List.of();
-        }
-
-        Entry completed = active;
-        MemoryValue value;
-        if (completed.instruction.isLoad()) {
-            DataCache.ReadResult read = cache.readBytes(completed.address,
-                    completed.instruction.getOpcode().memoryBytes());
-            value = MemoryValue.fromBytes(completed.instruction.getOpcode(), read.data());
-            completed.loadResult = value;
-            completed.state = State.READY;
-        } else {
-            value = completed.storeValue;
-            // This is the only place an executing request writes memory. Flushing before this
-            // point cancels it without undoing any bytes, cache replacement, or statistics.
-            cache.writeBytes(completed.address, value.toBytes());
-            entries.remove(completed.sequence);
-        }
-        completed.completedCycle = cycle;
-        active = null;
-        return List.of(new Completion(completed.sequence, completed.instruction, completed.address,
-                value, cycle, completed.timing));
+        return List.copyOf(results);
     }
 
     /**
@@ -233,9 +260,7 @@ public final class MemorySystem {
      * Completed stores cannot be undone; authorizeStore must not be called on an unsafe path.
      */
     public int flushAfter(long sequence) {
-        if (active != null && active.sequence > sequence) {
-            active = null;
-        }
+        activeRequests.removeIf(entry -> entry.sequence > sequence);
         int before = entries.size();
         entries.entrySet().removeIf(entry -> entry.getKey() > sequence);
         return before - entries.size();
@@ -270,7 +295,7 @@ public final class MemorySystem {
             if (candidate.instruction.isLoad() && older.instruction.isLoad()) {
                 continue; // Two reads do not clash, even if an older read has an unknown address.
             }
-            if (candidate.instruction.isStore() && older.instruction.isStore()) {
+            if (!lectureIssuePolicy && candidate.instruction.isStore() && older.instruction.isStore()) {
                 return "Waiting for older store " + older.sequence; // Preserve store order (WAW).
             }
             // An unknown earlier address could overlap. Do not guess that the accesses differ.
@@ -281,14 +306,30 @@ public final class MemorySystem {
                 return "Address clash with older instruction " + older.sequence;
             }
         }
-        return active == null ? "" : "Waiting for data-cache port";
+        if (activeRequests.size() >= maxConcurrentOperations) return "Waiting for data-cache port";
+        for (Entry running : activeRequests) {
+            if (sharesCacheBlock(candidate, running)) return "Waiting for active cache block: " + running.sequence;
+        }
+        return "";
+    }
+
+    private boolean sharesCacheBlock(Entry first, Entry second) {
+        int size = config.blockSizeBytes();
+        long firstStart = first.address / size;
+        long firstEnd = ((long) first.address + first.instruction.getOpcode().memoryBytes() - 1) / size;
+        long secondStart = second.address / size;
+        long secondEnd = ((long) second.address + second.instruction.getOpcode().memoryBytes() - 1) / size;
+        return firstStart <= secondEnd && secondStart <= firstEnd;
     }
 
     private static boolean overlaps(Entry first, Entry second) {
         // Use byte ranges, not just equal starting addresses: an LD can overlap part of an SW.
-        long firstEnd = (long) first.address + first.instruction.getOpcode().memoryBytes();
-        long secondEnd = (long) second.address + second.instruction.getOpcode().memoryBytes();
-        return first.address < secondEnd && second.address < firstEnd;
+        return rangesOverlap(first.address, first.instruction.getOpcode().memoryBytes(),
+                second.address, second.instruction.getOpcode().memoryBytes());
+    }
+
+    private static boolean rangesOverlap(int a, int aBytes, int b, int bBytes) {
+        return a < (long) b + bBytes && b < (long) a + aBytes;
     }
 
     private Entry requireEntry(long sequence) {
@@ -383,7 +424,7 @@ public final class MemorySystem {
     /** Reset data, buffers, cache, statistics, IDs, and clock. Reapply initial values afterwards. */
     public void reset() {
         entries.clear();
-        active = null;
+        activeRequests.clear();
         cache.clear();
         memory.clear();
         cycle = 0;
