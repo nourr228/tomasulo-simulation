@@ -69,10 +69,11 @@ public final class TomasuloEngine implements SimulationEngine {
         prepareMemory();
         advanceMemory();
         for (ReservationStation station : resolved) resolveBranch(station);
-        writeResult();
-        // Issue last: new instructions cannot execute in their issue cycle.
+        ReservationStation releasedByWriteBack = writeResult();
+        // Issue last, but do not reuse a station released by this cycle's CDB.
+        // Other free stations remain eligible and operand forwarding is unchanged.
         fillQueue();
-        issue();
+        issue(releasedByWriteBack);
         fillQueue();
         if (memory.getCycle() != cycle) throw new IllegalStateException("Memory clock mismatch");
     }
@@ -87,7 +88,7 @@ public final class TomasuloEngine implements SimulationEngine {
         pendingIssue = new DynamicInstruction(nextId++, token);
         history.put(pendingIssue.id, pendingIssue);
     }
-    private void issue() {
+    private void issue(ReservationStation releasedByWriteBack) {
         if (pendingIssue == null) return;
         DynamicInstruction task = pendingIssue;
         Instruction inst = task.instruction();
@@ -118,7 +119,8 @@ public final class TomasuloEngine implements SimulationEngine {
             task.station = memory.getBuffer(task.id).slot();
         } else {
             StationType type = StationType.forOpcode(inst.getOpcode());
-            ReservationStation station = stations.stream().filter(s -> s.type == type && s.status == StationStatus.FREE)
+            ReservationStation station = stations.stream().filter(s -> s.type == type && s.status == StationStatus.FREE
+                            && s != releasedByWriteBack)
                     .findFirst().orElse(null);
             if (station == null) { log("Issue stalled: " + type + " stations full"); return; }
             if (inst.isBranch() && checkpoint != null) return;
@@ -228,9 +230,10 @@ public final class TomasuloEngine implements SimulationEngine {
             task.status = "EXECUTING_MEMORY";
         }
     }
-    private void writeResult() {
+    private ReservationStation writeResult() {
         CommonDataBus.Result result = bus.select(cycle);
-        if (result == null) return;
+        if (result == null) return null;
+        ReservationStation releasedStation = null;
         long id = result.task().id;
         MemoryValue value = result.value();
         registers.broadcast(id, value);
@@ -241,11 +244,14 @@ public final class TomasuloEngine implements SimulationEngine {
             memory.releaseLoad(id);
             memoryOperands.remove(id);
         } else {
-            stations.stream().filter(s -> s.task == result.task()).findFirst().orElseThrow().clear();
+            releasedStation = stations.stream().filter(s -> s.task == result.task())
+                    .findFirst().orElseThrow();
+            releasedStation.clear();
         }
         result.task().write = cycle;
         finish(result.task());
         log("CDB: " + result.task().station + " #" + id + " = " + value);
+        return releasedStation;
     }
     private void finish(DynamicInstruction task) {
         task.status = "COMPLETED";
