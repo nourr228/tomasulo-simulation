@@ -14,8 +14,8 @@ public record SimulationConfig(int addStationCount, int mulStationCount,
                                Map<Register, MemoryValue> initialRegisters,
                                Map<Integer, MemoryValue> initialMemory) {
     public SimulationConfig {
-        if (addStationCount < 1 || mulStationCount < 1 || integerStationCount < 1 || branchStationCount < 1)
-            throw new IllegalArgumentException("Station counts must be positive");
+        if (addStationCount < 0 || mulStationCount < 0 || integerStationCount < 0 || branchStationCount < 0)
+            throw new IllegalArgumentException("Station counts cannot be negative");
         latencies = Map.copyOf(latencies);
         for (Opcode op : Opcode.values()) {
             if (!latencies.containsKey(op) || latencies.get(op) < 1)

@@ -21,6 +21,8 @@ public final class TomasuloEngine implements SimulationEngine {
     private DynamicInstruction pendingIssue;
     private BranchCheckpoint checkpoint;
     private List<String> events;
+    /** Stores whose memory access finished; they write their result (and free the buffer) the next cycle. */
+    private final List<DynamicInstruction> storeWrites = new ArrayList<>();
 
     @Override public void initialize(Program program, SimulationConfig config) {
         this.program = Objects.requireNonNull(program);
@@ -34,6 +36,7 @@ public final class TomasuloEngine implements SimulationEngine {
         stations = new ArrayList<>();
         history = new LinkedHashMap<>();
         memoryOperands = new LinkedHashMap<>();
+        storeWrites.clear();
         events = new ArrayList<>();
         pendingIssue = null; checkpoint = null;
         addStations(StationType.ADD, "A", config.addStationCount());
@@ -52,7 +55,7 @@ public final class TomasuloEngine implements SimulationEngine {
     @Override public boolean isFinished() {
         requireInitialized();
         return pendingIssue == null && !program.hasInstructionAt(branches.getNextInstructionIndex())
-                && branches.getInFlight().isEmpty() && checkpoint == null && bus.empty()
+                && branches.getInFlight().isEmpty() && checkpoint == null && bus.empty() && storeWrites.isEmpty()
                 && !memory.hasPendingRequests() && memoryOperands.isEmpty()
                 && stations.stream().allMatch(s -> s.status == StationStatus.FREE);
     }
@@ -70,6 +73,7 @@ public final class TomasuloEngine implements SimulationEngine {
         advanceMemory();
         for (ReservationStation station : resolved) resolveBranch(station);
         ReservationStation releasedByWriteBack = writeResult();
+        writeStores();
         // Issue last, but do not reuse a station released by this cycle's CDB.
         // Other free stations remain eligible and operand forwarding is unchanged.
         fillQueue();
@@ -213,7 +217,8 @@ public final class TomasuloEngine implements SimulationEngine {
                 bus.enqueue(new CommonDataBus.Result(task, result.value(), cycle, true));
             } else {
                 memoryOperands.remove(task.id);
-                finish(task);
+                task.status = "WAITING_WRITE";
+                storeWrites.add(task);
             }
             log("Memory access completed: " + task.station + " #" + task.id);
         }
@@ -228,6 +233,18 @@ public final class TomasuloEngine implements SimulationEngine {
                 log("Execution started: " + task.station + " #" + task.id);
             }
             task.status = "EXECUTING_MEMORY";
+        }
+    }
+    /** A store writes its result in the cycle after its memory access ends, then frees its buffer. */
+    private void writeStores() {
+        for (var it = storeWrites.iterator(); it.hasNext();) {
+            DynamicInstruction task = it.next();
+            if (task.end >= cycle) continue;
+            memory.releaseStore(task.id);
+            task.write = cycle;
+            finish(task);
+            log("Store write result: " + task.station + " #" + task.id);
+            it.remove();
         }
     }
     private ReservationStation writeResult() {
@@ -282,6 +299,7 @@ public final class TomasuloEngine implements SimulationEngine {
         memory.flushAfter(id);
         memoryOperands.entrySet().removeIf(e -> e.getKey() > id);
         bus.flushAfter(id);
+        storeWrites.removeIf(t -> t.id > id);
         if (pendingIssue != null && pendingIssue.id > id) pendingIssue = null;
         for (DynamicInstruction task : history.values()) {
             if (task.id > id && !task.status.equals("FLUSHED")) {
@@ -306,7 +324,7 @@ public final class TomasuloEngine implements SimulationEngine {
             (r.isInteger() ? integers : floats).add(view);
         });
         List<SimulationState.StationView> stationViews = stations.stream().map(s -> new SimulationState.StationView(
-                s.name, s.type.name(), s.status.name(), s.task == null ? null : s.task.id,
+                s.name, s.type.name(), s.status == StationStatus.FREE ? "FREE" : "BUSY", s.task == null ? null : s.task.id,
                 s.task == null ? null : s.task.instruction(), operandView(s.first), operandView(s.second), s.remaining)).toList();
         var memoryViews = memoryOperands.values().stream().map(p -> new SimulationState.MemoryDependencyView(
                 p.task.id, operandView(p.base), operandView(p.storeData), 0, blocked(p.task.id))).toList();

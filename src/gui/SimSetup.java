@@ -147,7 +147,7 @@ public final class SimSetup {
     /** Regular pipeline configuration: one latency per instruction type used by the program. */
     public PipelineConfig pipelineConfig() {
         PipelineConfig config = PipelineConfig.userEntered();
-        for (Opcode op : usedOpcodes().keySet()) config.setLatency(op, latencies.get(op));
+        for (Opcode op : usedOpcodes().keySet()) config.setLatency(op, latencies.getOrDefault(op, 1));
         return config;
     }
 }

@@ -737,7 +737,7 @@ public final class SetupWizard extends JPanel {
             super("Latencies", "How many execution cycles does each instruction type in your program need?");
             JPanel col = Ui.transparent(new BorderLayout(0, 16));
             col.add(Ui.banner("Only the instruction types that appear in your program are listed. "
-                    + "For loads and stores, the cache hit latency (and the miss penalty on a miss) is added on top of this value.",
+                    + "Loads and stores are not listed: their time comes from the cache hit latency and miss penalty.",
                     Theme.ACCENT), BorderLayout.NORTH);
             col.add(list, BorderLayout.CENTER);
             view.add(page(col));
@@ -753,6 +753,7 @@ public final class SetupWizard extends JPanel {
             list.removeAll();
             for (Map.Entry<Opcode, List<String>> e : used.entrySet()) {
                 Opcode op = e.getKey();
+                if (op.isLoad() || op.isStore()) continue; // timed by the cache hit latency and miss penalty
                 String names = String.join(" / ", e.getValue());
                 Ui.Input in = new Ui.Input(names, SimSetup.category(op) + " — " + countOf(op) + " in the program",
                         "e.g. " + example(op), "cycles", Ui.intRule(1, 100));
@@ -807,11 +808,11 @@ public final class SetupWizard extends JPanel {
 
         HardwareStep() {
             super("Stations & buffers", "How many reservation stations and load/store buffers does the processor have?");
-            add = new Ui.Input("FP add / sub stations", "Used by ADD.D and SUB.D", "e.g. 3", "stations", Ui.intRule(1, 12));
-            mul = new Ui.Input("FP multiply / divide stations", "Used by MUL.D and DIV.D", "e.g. 2", "stations", Ui.intRule(1, 12));
-            integer = new Ui.Input("Integer stations", "ADDI, SUBI, DADD… and all branches", "e.g. 2", "stations", Ui.intRule(1, 12));
-            load = new Ui.Input("Load buffers", "LW, LD, L.S, L.D", "e.g. 3", "buffers", Ui.intRule(1, 12));
-            store = new Ui.Input("Store buffers", "SW, SD, S.S, S.D", "e.g. 3", "buffers", Ui.intRule(1, 12));
+            add = new Ui.Input("FP add / sub stations", "Used by ADD.D and SUB.D", "e.g. 3", "stations", Ui.intRule(0, 12));
+            mul = new Ui.Input("FP multiply / divide stations", "Used by MUL.D and DIV.D", "e.g. 2", "stations", Ui.intRule(0, 12));
+            integer = new Ui.Input("Integer stations", "ADDI, SUBI, DADD… and all branches", "e.g. 2", "stations", Ui.intRule(0, 12));
+            load = new Ui.Input("Load buffers", "LW, LD, L.S, L.D", "e.g. 3", "buffers", Ui.intRule(0, 12));
+            store = new Ui.Input("Store buffers", "SW, SD, S.S, S.D", "e.g. 3", "buffers", Ui.intRule(0, 12));
             all = List.of(add, mul, integer, load, store);
             preview = new JComponent() {
                 @Override public Dimension getPreferredSize() { return new Dimension(400, 210); }
@@ -855,7 +856,7 @@ public final class SetupWizard extends JPanel {
                 if (n == 0) {
                     g.setColor(Theme.DIM);
                     g.setFont(Theme.SMALL);
-                    g.drawString("enter a number", x, y + 24);
+                    g.drawString(in.isValidValue() ? "none" : "enter a number", x, y + 24);
                 }
                 for (int i = 1; i <= n; i++) {
                     RoundRectangle2D r = new RoundRectangle2D.Double(x, y + 8, 54, 26, 8, 8);
@@ -875,7 +876,22 @@ public final class SetupWizard extends JPanel {
             g.dispose();
         }
 
-        @Override List<String> problems() { return problemsOf(all); }
+        @Override List<String> problems() {
+            List<String> p = new ArrayList<>(problemsOf(all));
+            // A unit with 0 entries is allowed, but the program can then never issue an instruction that needs it.
+            Map<String, Ui.Input> units = new LinkedHashMap<>();
+            units.put("FP add / sub", add); units.put("FP multiply", mul); units.put("FP divide", mul);
+            units.put("Integer", integer); units.put("Branch", integer);
+            units.put("Load", load); units.put("Store", store);
+            java.util.Set<String> reported = new java.util.HashSet<>();
+            for (Opcode op : setup.usedOpcodes().keySet()) {
+                String cat = SimSetup.category(op);
+                Ui.Input in = units.get(cat);
+                if (in != null && in.isValidValue() && parse(in) == 0 && reported.add(cat))
+                    p.add(cat + " instructions are in the program, so that unit needs at least 1 entry");
+            }
+            return p;
+        }
         @Override void reveal() { revealAll(all); }
         @Override void save() {
             setup.addStations = parse(add);
@@ -884,6 +900,17 @@ public final class SetupWizard extends JPanel {
             setup.loadBuffers = parse(load);
             setup.storeBuffers = parse(store);
         }
+    }
+
+    /** Bytes as binary, one group of 8 bits per byte, e.g. "01000000 00010000". */
+    static String binary(byte[] bytes) {
+        StringBuilder sb = new StringBuilder();
+        for (byte b : bytes) {
+            if (sb.length() > 0) sb.append(' ');
+            String bits = Integer.toBinaryString(b & 0xFF);
+            sb.append("0".repeat(8 - bits.length())).append(bits);
+        }
+        return sb.toString();
     }
 
     private SimSetup.Mode selectedMode() {
@@ -1174,7 +1201,7 @@ public final class SetupWizard extends JPanel {
             JPanel inner = Ui.transparent(new BorderLayout(0, 6));
             JPanel head = Ui.transparent(new GridBagLayout());
             addRowCells(head, Ui.label("ADDRESS", Theme.TINY_B, Theme.MUTED), Ui.label("TYPE", Theme.TINY_B, Theme.MUTED),
-                    Ui.label("VALUE", Theme.TINY_B, Theme.MUTED), Ui.label("BYTES IN MEMORY (HEX, BIG-ENDIAN)", Theme.TINY_B, Theme.MUTED),
+                    Ui.label("VALUE", Theme.TINY_B, Theme.MUTED), Ui.label("BYTES IN MEMORY (BINARY, BIG-ENDIAN)", Theme.TINY_B, Theme.MUTED),
                     Box.createHorizontalStrut(40));
             inner.add(head, BorderLayout.NORTH);
             inner.add(list, BorderLayout.CENTER);
@@ -1189,7 +1216,7 @@ public final class SetupWizard extends JPanel {
             c.gridy = 0;
             c.insets = new Insets(0, 0, 0, 12);
             c.fill = GridBagConstraints.HORIZONTAL;
-            c.anchor = GridBagConstraints.NORTHWEST;
+            c.anchor = GridBagConstraints.WEST; // centre every cell vertically so the bytes line up with the inputs
             c.gridx = 0; c.weightx = 0; setW(a, 120); p.add(a, c);
             c.gridx = 1; setW(t, 210); p.add(t, c);
             c.gridx = 2; setW(v, 170); p.add(v, c);
@@ -1308,7 +1335,8 @@ public final class SetupWizard extends JPanel {
                     var mv = new SimSetup.MemInit(Integer.parseInt(address.getText().trim()),
                             (SimSetup.MemType) type.getSelectedItem(), value.getText().trim()).toValue();
                     int a = Integer.parseInt(address.getText().trim());
-                    bytes.setText(a + "–" + (a + mv.byteCount() - 1) + ":  " + HexFormat.ofDelimiter(" ").withUpperCase().formatHex(mv.toBytes()));
+                    bytes.setText(a + "–" + (a + mv.byteCount() - 1) + ":  " + binary(mv.toBytes()));
+                    bytes.setToolTipText("Hex: " + HexFormat.ofDelimiter(" ").withUpperCase().formatHex(mv.toBytes()));
                     bytes.setForeground(Theme.MUTED);
                 } else {
                     bytes.setText("—");
@@ -1372,6 +1400,7 @@ public final class SetupWizard extends JPanel {
             Map<Opcode, List<String>> used = setup.usedOpcodes();
             List<String> lat = new ArrayList<>();
             for (Map.Entry<Opcode, List<String>> e : used.entrySet()) {
+                if (e.getKey().isLoad() || e.getKey().isStore()) continue; // timed by the cache, not entered
                 lat.add(String.join(" / ", e.getValue()));
                 lat.add(setup.latencies.get(e.getKey()) + " cycle" + (setup.latencies.get(e.getKey()) == 1 ? "" : "s"));
             }

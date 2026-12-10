@@ -17,8 +17,8 @@ public record MemoryConfig(int memorySizeBytes, int cacheSizeBytes, int blockSiz
         if (hitLatency < 1 || missPenalty < 0) {
             throw new IllegalArgumentException("Hit latency must be >= 1 and miss penalty must be >= 0");
         }
-        if (loadBufferCount < 1 || storeBufferCount < 1) {
-            throw new IllegalArgumentException("There must be at least one load and one store buffer");
+        if (loadBufferCount < 0 || storeBufferCount < 0) {
+            throw new IllegalArgumentException("Load and store buffer counts cannot be negative");
         }
     }
 

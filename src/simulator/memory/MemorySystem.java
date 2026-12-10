@@ -74,6 +74,9 @@ public final class MemorySystem {
     private final int maxConcurrentOperations;
     private long cycle;
     private long lastIssuedSequence = -1;
+    /** Buffers freed by a write-back / completion in the current cycle; they still block issue this cycle. */
+    private record Released(long sequence, boolean load, int address, int bytes) {}
+    private final List<Released> releasedThisCycle = new ArrayList<>();
 
     public MemorySystem(MemoryConfig config) {
         this(config, false);
@@ -169,6 +172,16 @@ public final class MemorySystem {
                 return "Address clash with older instruction " + older.sequence;
             }
         }
+        // An older clashing instruction that wrote back in THIS cycle only lets the next one issue next cycle.
+        if (lectureIssuePolicy) {
+            for (Released older : releasedThisCycle) {
+                if (older.sequence >= sequence) continue;
+                if (instruction.isLoad() && older.load) continue;
+                if (rangesOverlap(address, instruction.getOpcode().memoryBytes(), older.address, older.bytes)) {
+                    return "Address clash with older instruction " + older.sequence + " (write-back this cycle)";
+                }
+            }
+        }
         return "";
     }
 
@@ -204,6 +217,7 @@ public final class MemorySystem {
      */
     public List<Completion> tick() {
         cycle++;
+        releasedThisCycle.clear();
         // Select before advancing: a port freed by completion is available next tick.
         for (Entry entry : entries.values()) {
             if (activeRequests.size() >= maxConcurrentOperations) break;
@@ -232,7 +246,13 @@ public final class MemorySystem {
             } else {
                 value = completed.storeValue;
                 cache.completeWrite(completed.address, value.toBytes(), completed.timing);
-                entries.remove(completed.sequence);
+                if (lectureIssuePolicy) {
+                    // Tomasulo: the store keeps its buffer through its write-result cycle (the next cycle);
+                    // the engine then frees it with releaseStore.
+                    completed.state = State.READY;
+                } else {
+                    entries.remove(completed.sequence);
+                }
             }
             completed.completedCycle = cycle;
             activeRequests.remove(completed);
@@ -246,11 +266,21 @@ public final class MemorySystem {
      * Called after the engine selects a completed load for CDB publication / pipeline write-back.
      * Keeping READY loads until then prevents reusing a buffer before bus contention is resolved.
      */
+    public void releaseStore(long sequence) {
+        Entry entry = requireEntry(sequence);
+        if (!entry.instruction.isStore() || entry.state != State.READY) {
+            throw new IllegalStateException("Only a completed store can be released");
+        }
+        releasedThisCycle.add(new Released(sequence, false, entry.address, entry.instruction.getOpcode().memoryBytes()));
+        entries.remove(sequence);
+    }
+
     public void releaseLoad(long sequence) {
         Entry entry = requireEntry(sequence);
         if (!entry.instruction.isLoad() || entry.state != State.READY) {
             throw new IllegalStateException("Only a completed load can be released");
         }
+        releasedThisCycle.add(new Released(sequence, true, entry.address, entry.instruction.getOpcode().memoryBytes()));
         entries.remove(sequence);
     }
 
@@ -268,7 +298,7 @@ public final class MemorySystem {
 
     private String blockingReason(Entry candidate) {
         if (candidate.state == State.READY) {
-            return "Waiting for load write-back / CDB";
+            return candidate.instruction.isLoad() ? "Waiting for load write-back / CDB" : "Waiting for store write result";
         }
         if (candidate.state == State.EXECUTING) {
             return "";

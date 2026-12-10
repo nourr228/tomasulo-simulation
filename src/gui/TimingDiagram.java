@@ -484,6 +484,7 @@ public final class TimingDiagram extends JPanel {
     private static String shortStatus(String s) {
         return switch (s) {
             case "WAITING_CDB" -> "CDB";
+            case "WAITING_WRITE" -> "WRITE";
             case "WAITING_MEMORY", "EXECUTING_MEMORY" -> "MEMORY";
             case "EXECUTING" -> "EXEC";
             case "COMPLETED" -> "DONE";

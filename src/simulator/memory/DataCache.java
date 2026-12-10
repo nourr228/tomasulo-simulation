@@ -120,7 +120,7 @@ public final class DataCache {
     }
 
     private AccessTiming timing(int hits, int misses) {
-        // Every block pays the hit lookup time; only missing blocks pay the additional penalty.
+        // Every block pays the hit latency; a missing block also pays the miss penalty (clarification 3.6).
         long cycles = ((long) hits + misses) * config.hitLatency() + (long) misses * config.missPenalty();
         return new AccessTiming(hits, misses, cycles);
     }

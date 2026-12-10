@@ -426,7 +426,7 @@ public final class SimulatorView extends JPanel {
         nonZeroOnly.setFont(Theme.SMALL);
         nonZeroOnly.setFocusPainted(false);
         mc.action(nonZeroOnly);
-        memoryTable.mono(0, 1).widths(3, 9, 3, 5);
+        memoryTable.mono(0, 1, 2).widths(3, 14, 6, 3, 5);
         mc.content(tableBox(memoryTable));
         p.add(cc, at(0, 0, 1, 1));
         p.add(mc, at(0, 1, 1, 1));
@@ -711,7 +711,7 @@ public final class SimulatorView extends JPanel {
                     .filter(e -> e.id() == b.sequence()).findFirst().orElse(null);
             String data = load ? fmt(b.loadResult()) : b.storeValue() != null ? fmt(b.storeValue()) : d == null ? "-" : val(d.storeData());
             String cache = b.timing() == null ? "-" : b.timing().isHit() ? "HIT" : "MISS";
-            String status = b.state().name();
+            String status = "BUSY";
             g.add(slot, 1, b.instruction(), b.address() == null ? "-" : b.address(), data,
                     d == null ? "-" : tag(d.base()), load ? cache : d == null ? "-" : tag(d.storeData()),
                     b.state() == MemorySystem.State.EXECUTING ? b.remainingCycles() : "-",
@@ -757,7 +757,7 @@ public final class SimulatorView extends JPanel {
 
     /** Memory as rows of 8 bytes, with the double and integer reading of each row. Changed rows are amber. */
     private Ui.Grid[] memoryGrids(Snapshot s, Snapshot prev) {
-        Ui.Grid g = Ui.Grid.of("Addresses", "Bytes (hex)", "As double", "As integer");
+        Ui.Grid g = Ui.Grid.of("Addresses", "Bytes (binary)", "Bytes (hex)", "As double", "As integer");
         HexFormat hex = HexFormat.ofDelimiter(" ").withUpperCase();
         List<Integer> changedRows = new ArrayList<>();
         for (int a = 0; a + 8 <= s.memory.length; a += 8) {
@@ -770,7 +770,7 @@ public final class SimulatorView extends JPanel {
             byte[] row = java.util.Arrays.copyOfRange(s.memory, a, a + 8);
             long bits = 0;
             for (byte b : row) bits = (bits << 8) | (b & 0xFF);
-            g.add(String.format("%4d–%-4d", a, a + 7), hex.formatHex(row), Ui.num(Double.longBitsToDouble(bits)), Long.toString(bits));
+            g.add(String.format("%4d–%-4d", a, a + 7), SetupWizard.binary(row), hex.formatHex(row), Ui.num(Double.longBitsToDouble(bits)), Long.toString(bits));
             if (changed) changedRows.add(g.rows().size() - 1);
         }
         // Mark changed rows: the "previous" grid is a copy in which exactly those rows differ.
