@@ -59,10 +59,12 @@ public final class TomasuloEdgeCaseTest {
         var executing=buffers.stream().filter(b->b.state()==MemorySystem.State.EXECUTING).toList();
         check(executing.size()<=2,"More than two memory operations active");
         if(executing.size()==2){
-            int block=c.memoryConfig().blockSizeBytes();var a=executing.get(0);var b=executing.get(1);
-            int aLast=(a.address()+a.instruction().getOpcode().memoryBytes()-1)/block;
-            int bLast=(b.address()+b.instruction().getOpcode().memoryBytes()-1)/block;
-            check(aLast<b.address()/block || bLast<a.address()/block,"Concurrent memory accesses share a cache block");
+            // Clarification 2.2: they may share a cache block, but never a byte (that would be an address clash
+            // between a load/store pair or two stores).
+            var a=executing.get(0);var b=executing.get(1);
+            int aEnd=a.address()+a.instruction().getOpcode().memoryBytes(), bEnd=b.address()+b.instruction().getOpcode().memoryBytes();
+            boolean bothLoads=a.instruction().isLoad() && b.instruction().isLoad();
+            check(bothLoads || aEnd<=b.address() || bEnd<=a.address(),"Concurrent clashing memory accesses");
         }
         for(var st:s.stations()){operand(st.first(),active);operand(st.second(),active);}
         for(var m:s.memoryDependencies()){operand(m.base(),active);operand(m.storeData(),active);check(active.containsKey(m.id()),"Memory dependency without buffer");}

@@ -87,7 +87,7 @@ public class RegularPipeline {
     /** Branch whose last EX cycle (outcome computed) is this cycle. */
     private PipelineInstruction branchToResolve = null;
     /** Branch whose EX ended last cycle; its decision is applied at the start of this cycle. */
-    private PipelineInstruction branchWriting = null;
+    private PipelineInstruction pendingBranch = null;
 
     // Statistics
     private int completedCount = 0;
@@ -145,9 +145,9 @@ public class RegularPipeline {
         // decision is applied at the START of X+1, before the stages move. On a correct prediction the
         // waiting instructions can enter EX in X+1; on a wrong one they are flushed and the correct
         // instruction is fetched in X+1.
-        if (branchWriting != null) {
-            PipelineInstruction decided = branchWriting;
-            branchWriting = null;
+        if (pendingBranch != null) {
+            PipelineInstruction decided = pendingBranch;
+            pendingBranch = null;
             unresolvedBranch = null;
             applyBranchResolution(decided);
         }
@@ -179,8 +179,8 @@ public class RegularPipeline {
 
         fetch();
 
-        // A branch whose EX ended in this cycle writes back next cycle.
-        branchWriting = branchToResolve;
+        // A branch whose EX ended in this cycle is decided at the start of the next cycle (no write-back).
+        pendingBranch = branchToResolve;
 
         // The data cache works for one cycle.
         tickMemory();
@@ -198,7 +198,7 @@ public class RegularPipeline {
         inFlight.clear();
         inFlight.addAll(stillInFlight);
 
-        if (inFlight.isEmpty() && unresolvedBranch == null && branchWriting == null
+        if (inFlight.isEmpty() && unresolvedBranch == null && pendingBranch == null
                 && !program.hasInstructionAt(pc)) {
             finished = true;
         }

@@ -156,22 +156,25 @@ public final class TomasuloComplianceTest {
             check(at(e,2).executionEnd()<at(e,1).executionStart(),"Independent store unnecessarily serialized");
             check(value(e,16)==99 && ByteBuffer.wrap(e.getMemoryBytes(0,8)).getDouble()==10,"Store results incorrect");
         });
-        test("Same cache block, distinct addresses: issue allowed but execution cannot overlap",()->{
+        // Clarification 2.2: with no address clash, two memory operations run simultaneously and are always
+        // assumed to access different cache blocks, so a shared block never delays either of them.
+        test("Same cache block, distinct addresses: clarification 2.2 lets them overlap",()->{
             var e=run("L.D F1,0(R0)\nL.D F2,8(R0)",config(2,Map.of(),Map.of(0,d(4),8,d(2)),Map.of()));
             check(at(e,1).issueCycle()<at(e,0).executionEnd(),"Nonconflicting load issue stalled");
-            check(!overlaps(at(e,0),at(e,1)),"Same-block operations overlap");
-            check(e.getState().cacheStatistics().misses()==1 && e.getState().cacheStatistics().hits()==1,"Same-block cache timing incorrect");
+            check(overlaps(at(e,0),at(e,1)),"Same-block operations did not overlap");
+            check(e.getState().cacheStatistics().misses()==2,"Each access is timed on its own (both started on the empty cache)");
+            check(e.getRegisterValue(f(1)).asDouble()==4 && e.getRegisterValue(f(2)).asDouble()==2,"Same-block load values incorrect");
         });
-        test("Cross-block load reserves both touched blocks against concurrent memory access",()->{
+        test("Cross-block load and an access to its second block overlap (clarification 2.2)",()->{
             var e=run("LD R1,12(R0)\nLD R2,24(R0)",config(2,Map.of(),Map.of(12,n(11),24,n(22)),Map.of()));
             check(at(e,1).issueCycle()<at(e,0).executionEnd(),"Independent read issue stalled");
-            check(!overlaps(at(e,0),at(e,1)),"Cross-block operation and access to its second block overlapped");
+            check(overlaps(at(e,0),at(e,1)),"Nonclashing loads did not overlap");
             check(e.getRegisterValue(r(1)).asLong()==11 && e.getRegisterValue(r(2)).asLong()==22,"Cross-block values incorrect");
         });
-        test("Independent stores to the same cache block issue but do not overlap execution",()->{
+        test("Independent stores to the same cache block overlap (clarification 2.2)",()->{
             var e=run("SD R1,0(R0)\nSD R2,8(R0)",config(2,Map.of(r(1),n(11),r(2),n(22)),Map.of(),Map.of()));
             check(at(e,1).issueCycle()<at(e,0).executionEnd(),"Nonoverlapping stores unnecessarily stalled at issue");
-            check(!overlaps(at(e,0),at(e,1)),"Same-block stores executed together");
+            check(overlaps(at(e,0),at(e,1)),"Nonclashing same-block stores did not overlap");
             check(value(e,0)==11 && value(e,8)==22,"Same-block store values incorrect");
         });
         test("Every integer ALU opcode including LUI uses integer stations",TomasuloComplianceTest::integerOpcodes);

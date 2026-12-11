@@ -13,7 +13,8 @@ import simulator.model.Instruction;
  * The engine supplies register operands when ready; this module owns addresses, cache timing,
  * memory ordering, and load results. It does not change the register file or arbitrate the CDB.
  *
- * Tomasulo supports two active different-block requests; regular mode supports one.
+ * Tomasulo supports two active requests (clarification 2.2: always assumed to use different cache
+ * blocks, so they never wait for each other's block); regular mode supports one.
  * The oldest eligible request uses a free port; a younger independent
  * request may bypass an older request waiting for operands. Stores need explicit authorization
  * from the engine, after all older branches are resolved, before they may change memory.
@@ -336,20 +337,11 @@ public final class MemorySystem {
                 return "Address clash with older instruction " + older.sequence;
             }
         }
+        // Clarification 2.2: with no address clash, two memory operations run at the same time, and they
+        // are always assumed to access different cache blocks. So only the number of ports limits them,
+        // never the block they touch (their bytes cannot overlap: that would be an address clash).
         if (activeRequests.size() >= maxConcurrentOperations) return "Waiting for data-cache port";
-        for (Entry running : activeRequests) {
-            if (sharesCacheBlock(candidate, running)) return "Waiting for active cache block: " + running.sequence;
-        }
         return "";
-    }
-
-    private boolean sharesCacheBlock(Entry first, Entry second) {
-        int size = config.blockSizeBytes();
-        long firstStart = first.address / size;
-        long firstEnd = ((long) first.address + first.instruction.getOpcode().memoryBytes() - 1) / size;
-        long secondStart = second.address / size;
-        long secondEnd = ((long) second.address + second.instruction.getOpcode().memoryBytes() - 1) / size;
-        return firstStart <= secondEnd && secondStart <= firstEnd;
     }
 
     private static boolean overlaps(Entry first, Entry second) {
