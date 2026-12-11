@@ -77,12 +77,16 @@ public final class TomasuloEdgeCaseTest {
             if(i.executionEnd()>0)check(i.executionEnd()>=i.executionStart() && i.executionEnd()<=cycle,"Execution end order");
             if(i.executionEnd()>0 && !i.instruction().isMemory())
                 check(i.executionEnd()-i.executionStart()+1==c.latency(i.instruction().getOpcode()),"Configured arithmetic/branch execution latency violated");
-            if(i.instruction().isStore() || i.instruction().isBranch())check(i.writeResultCycle()<0,"Store/branch incorrectly consumed CDB");
-            if(i.writeResultCycle()>0){check(writes.add(i.writeResultCycle()),"Multiple CDB writes");check(i.writeResultCycle()>i.executionEnd() && i.writeResultCycle()<=cycle,"Writeback timing");}
+            // Stores and branches write back the cycle after their EX ends, without using the CDB;
+            // a branch then decides (completes) one cycle after its write-back.
+            boolean noCdb=i.instruction().isStore() || i.instruction().isBranch();
+            if(noCdb)check(i.writeResultCycle()<0 || (i.executionEnd()>0 && i.writeResultCycle()==i.executionEnd()+1),"Store/branch write-back timing");
+            if(i.instruction().isBranch() && i.status().equals("COMPLETED"))check(i.completionCycle()==i.writeResultCycle()+1,"Branch decision must follow its write-back by one cycle");
+            if(i.writeResultCycle()>0 && !noCdb){check(writes.add(i.writeResultCycle()),"Multiple CDB writes");check(i.writeResultCycle()>i.executionEnd() && i.writeResultCycle()<=cycle,"Writeback timing");}
             if(i.status().equals("FLUSHED"))check(i.executionStart()<0 && i.writeResultCycle()<0 && !active.containsKey(i.id()),"Wrong path executed or leaked");
             if(i.status().equals("COMPLETED"))check(!active.containsKey(i.id()) && i.completionCycle()<=cycle,"Completed instruction still active");
-            if(i.writeResultCycle()==cycle && cycle>0)check(s.broadcast()!=null && s.broadcast().id()==i.id(),"CDB snapshot mismatch");
-            if(i.executionEnd()>0 && i.executionEnd()<cycle && (i.writeResultCycle()==cycle || i.status().equals("WAITING_CDB")))
+            if(i.writeResultCycle()==cycle && cycle>0 && !noCdb)check(s.broadcast()!=null && s.broadcast().id()==i.id(),"CDB snapshot mismatch");
+            if(!noCdb && i.executionEnd()>0 && i.executionEnd()<cycle && (i.writeResultCycle()==cycle || i.status().equals("WAITING_CDB")))
                 if(oldestReady==null || i.id()<oldestReady.id())oldestReady=i;
         }
         if(oldestReady!=null)check(s.broadcast()!=null && s.broadcast().id()==oldestReady.id(),"Oldest eligible CDB result not selected");
@@ -119,7 +123,7 @@ public final class TomasuloEdgeCaseTest {
                 switch(op){case LW->{if(k!=0)ir[k]=bb.getInt(addr);}case LD->{if(k!=0)ir[k]=bb.getLong(addr);}case L_S->fp[k]=bb.getFloat(addr);case L_D->fp[k]=bb.getDouble(addr);case SW->bb.putInt(addr,(int)ir[k]);case SD->bb.putLong(addr,ir[k]);case S_S->bb.putFloat(addr,(float)fp[k]);case S_D->bb.putDouble(addr,fp[k]);default->throw new AssertionError(op);}
             }else if(i.isBranch()){
                 long a=ir[i.getSource1().number()], b=i.getSource2()==null?0:ir[i.getSource2().number()];boolean taken=switch(op){case BEQ,BEQZ->a==b;case BNE,BNEZ->a!=b;default->throw new AssertionError(op);};
-                branches++;if((predictor>=2)==taken)correct++;predictor=Math.max(0,Math.min(3,predictor+(taken?1:-1)));if(taken)next=i.getBranchTarget();
+                branches++;if((predictor>=2)==taken)correct++;predictor=simulator.operations.BranchPredictor.next(predictor,taken);if(taken)next=i.getBranchTarget();
             }else if(op.isIntegerArithmetic()){
                 long a=i.getSource1()==null?0:ir[i.getSource1().number()];
                 long b=i.getSource2()==null?0:ir[i.getSource2().number()];

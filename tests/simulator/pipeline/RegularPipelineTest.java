@@ -31,6 +31,7 @@ public class RegularPipelineTest {
         loadStoreAndBranchLatencies();
         predictNotTakenMode();
         latencyPerInstruction();
+        storeDataNotOverwrittenByYoungerWriter();
         System.out.println("PASS Module 5: " + checks + " checks");
     }
 
@@ -122,7 +123,7 @@ public class RegularPipelineTest {
         equal(1, p.getMispredictions());
         equal("10", p.getPredictionBits());
         row(p, 1, 2, "IF Stall ID EX MEM WB");   // waits for R1 (forwarded after ADDI's EX)
-        row(p, 2, 6, "IF ID EX MEM WB");     // branch computed in ID (cycle 4), decided in cycle 5, correct fetch in cycle 6
+        row(p, 2, 7, "IF ID EX MEM WB");     // branch computed in ID (cycle 4), write-back in 5, decided in 6, correct fetch in 7
     }
 
     /** The loop from the project description: 4 iterations, last branch mispredicted. */
@@ -342,17 +343,22 @@ public class RegularPipelineTest {
                 ADDI R1, R0, #1
                 BNEZ R1, END
                 ADDI R2, R0, #5
+                ADDI R4, R0, #7
                 END: ADDI R3, R0, #6
                 """);
         equal(RegularPipeline.BranchPrediction.PREDICT_NOT_TAKEN, taken.getBranchPrediction());
-        row(taken, 1, 2, "IF Stall ID EX MEM WB");   // waits in IF for R1; outcome computed in ID (cycle 4), decided in cycle 5
-        row(taken, 2, 4, "IF ID");                   // fall-through fetched during the branch's ID, flushed when the decision is applied ...
+        // Waits in IF for R1; outcome computed in ID (cycle 4), branch write-back in cycle 5, decided in cycle 6.
+        row(taken, 1, 2, "IF Stall ID EX MEM WB");
+        row(taken, 2, 4, "IF ID EX");                // fetched during the branch's ID ...
         check(taken.getRows().get(2).isFlushed(), "fall-through instruction is flushed");
-        row(taken, 3, 5, "IF");                      // the next one is fetched while the decision is applied (cycle 5) ...
+        row(taken, 3, 5, "IF ID");                   // ... during its write-back ...
         check(taken.getRows().get(3).isFlushed(), "second wrong-path instruction is flushed");
-        row(taken, 4, 6, "IF ID EX MEM WB");         // ... and the target is fetched after the decision (cycle 6)
+        row(taken, 4, 6, "IF");                      // ... and during the decision: all three are flushed
+        check(taken.getRows().get(4).isFlushed(), "third wrong-path instruction is flushed");
+        row(taken, 5, 7, "IF ID EX MEM WB");         // the target is fetched after the decision (cycle 7)
         equal(1, taken.getMispredictions());
         equal(0L, taken.getRegisters().getInt(2));
+        equal(0L, taken.getRegisters().getInt(4));
         equal(6L, taken.getRegisters().getInt(3));
         equal("11", taken.getPredictionBits());      // no 2-bit predictor in this mode
 
@@ -379,6 +385,23 @@ public class RegularPipelineTest {
         equal(0L, dynamic.getRegisters().getInt(2));
     }
 
+    /** WAR: a younger, shorter instruction writes the store's data register before the store reaches MEM. */
+    private static void storeDataNotOverwrittenByYoungerWriter() {
+        RegisterFile registers = new RegisterFile();
+        registers.setFloat(2, 1.0);
+        registers.setFloat(4, 10.0);
+        registers.setFloat(6, 20.0);
+        // store latency 3, FP add latency 1: the store's data must be the old F2 (1.0), not 30.0
+        RegularPipeline p = run("""
+                S.D F2, 0(R0)
+                ADD.D F2, F4, F6
+                """, new PipelineConfig(1, 1, 1, 1, 1, 3, 1), 1, 0, registers);
+        row(p, 0, 1, "IF ID EX MEM MEM MEM WB");
+        row(p, 1, 2, "IF ID A1 Stall Stall MEM WB");
+        equal(30.0, registers.getFloat(2));
+        equal(1.0, MemoryValue.fromBytes(Opcode.L_D, p.getMemory().getMemoryBytes(0, 8)).asDouble());
+    }
+
     private static RegularPipeline runWith(RegularPipeline.BranchPrediction mode, String code) {
         Program program = new InstructionParser().parse(code, "test");
         MemorySystem memory = new MemorySystem(new MemoryConfig(128, 64, 8, 1, 0, 1, 1));
@@ -400,9 +423,10 @@ public class RegularPipelineTest {
                 L.D F0, 0(R0)
                 S.D F0, 8(R0)
                 """, config, 1, 0);
-        row(p, 0, 1, "IF ID EX1 EX2 EX3 MEM WB");
-        // S.D: 2 EX cycles, then waits for MEM (L.D is there) and for F0 (forwarded after L.D's MEM)
-        row(p, 1, 2, "IF ID EX1 EX2 Stall MEM WB");
+        // Same rule as Tomasulo: EX = address (1 cycle), MEM = (latency - 1) + hit (+ penalty)
+        row(p, 0, 1, "IF ID EX MEM MEM MEM WB");            // L.D latency 3, hit 1: MEM = 2 + 1
+        // S.D latency 2: waits for MEM (L.D is there); F0 is forwarded after L.D's MEM; MEM = 1 + 1
+        row(p, 1, 2, "IF ID EX Stall Stall MEM MEM WB");
         equal(2.0, MemoryValue.fromBytes(Opcode.L_D, p.getMemory().getMemoryBytes(8, 8)).asDouble());
 
         RegularPipeline b = run("""

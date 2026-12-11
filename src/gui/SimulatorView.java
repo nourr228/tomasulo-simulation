@@ -374,7 +374,7 @@ public final class SimulatorView extends JPanel {
     }
 
     private Ui.Card predictorCard() {
-        Ui.Card pred = new Ui.Card("Branch predictor", "2-bit saturating counter (starts at 11)");
+        Ui.Card pred = new Ui.Card("Branch predictor", "2-bit predictor, lecture state diagram (starts at 11)");
         JPanel col = Ui.transparent(new BorderLayout(0, 12));
         col.add(predictor, BorderLayout.CENTER);
         col.add(predictorStats, BorderLayout.SOUTH);

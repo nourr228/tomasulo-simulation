@@ -26,13 +26,14 @@ import simulator.operations.Operations;
  *    the MEM stage in the same cycle, the older one goes first and the younger one stalls.
  *  - WAW hazards: an instruction cannot enter EX while an older instruction that writes the
  *    same register is still in EX (so registers are always written in program order).
- *  - Branches compare in ID; the outcome is applied one cycle later (like the Tomasulo engine). They are predicted either with a 2-bit predictor
+ *  - Branches compare in ID (cycle X), write back their outcome in X+1 (1 cycle) and the decision
+ *    is applied in X+2 (like the Tomasulo engine). They are predicted either with a 2-bit predictor
  *    (starts at 11 = taken) that follows the lecture's state diagram (slide 78), or always as
  *    "not taken" (see BranchPrediction).
- *    A wrong prediction flushes the two wrongly fetched instructions (2 cycle penalty).
+ *    A wrong prediction flushes the three wrongly fetched instructions (3 cycle penalty).
  *  - Every instruction type has its own EX latency, entered by the user (PipelineConfig).
- *  - Loads/stores use the data cache from M2 (MemorySystem); their MEM stage lasts
- *    hit latency (+ miss penalty on a miss).
+ *  - Loads/stores use the data cache from M2 (MemorySystem). EX is the 1-cycle address calculation;
+ *    MEM lasts (entered latency - 1) + hit latency (+ miss penalty on a miss), as in Tomasulo.
  *
  * Usage: create it, then call step() once per cycle (or run() to the end).
  */
@@ -63,7 +64,7 @@ public class RegularPipeline {
     private long nextSequence = 0;
     private boolean finished = false;
 
-    /** How branches are predicted when they are fetched. Either way, the outcome is computed in ID and applied one cycle later. */
+    /** How branches are predicted when they are fetched. Either way, the outcome is computed in ID, written back the next cycle and applied the cycle after. */
     public enum BranchPrediction {
         /** Dynamic 2-bit predictor, starting at 11, following the lecture's state diagram (project clarifications). */
         TWO_BIT_DYNAMIC,
@@ -78,7 +79,9 @@ public class RegularPipeline {
     private int predictionBits = 3;
     /** Branch that compared its registers in ID during this cycle. */
     private PipelineInstruction branchToResolve = null;
-    /** Branch whose outcome was computed last cycle; it is applied (predictor update, flush) at the end of this cycle. */
+    /** Branch that compared in ID last cycle; it writes back its outcome (1 cycle) in this cycle. */
+    private PipelineInstruction branchWriting = null;
+    /** Branch that wrote back last cycle; its outcome is applied (predictor update, flush) at the end of this cycle. */
     private PipelineInstruction pendingBranch = null;
 
     // Statistics
@@ -160,15 +163,23 @@ public class RegularPipeline {
 
         fetch();
 
-        // The outcome computed in the branch's ID cycle is applied one cycle later (end of the next cycle),
-        // the same rule as Tomasulo: decide in the cycle after the branch finished. The wrong-path
-        // instructions fetched in both cycles are flushed; fetch restarts from the right address next cycle.
+        // Same rule as Tomasulo: the branch compares in ID (cycle X), writes back its outcome in X+1
+        // (1 cycle) and the decision is applied in X+2. The wrong-path instructions fetched in X, X+1
+        // and X+2 are flushed; fetch restarts from the right address in X+3.
         PipelineInstruction decided = pendingBranch;
-        pendingBranch = branchToResolve;
+        pendingBranch = branchWriting;
+        branchWriting = branchToResolve;
+        if (pendingBranch != null) {
+            pendingBranch.setNote("branch write-back");
+        }
         if (decided != null) {
             applyBranchResolution(decided);
+            // A younger branch on the wrong path never resolves.
             if (pendingBranch != null && pendingBranch.stage.equals(PipelineInstruction.FLUSHED)) {
-                pendingBranch = null;   // a younger branch on the wrong path never resolves
+                pendingBranch = null;
+            }
+            if (branchWriting != null && branchWriting.stage.equals(PipelineInstruction.FLUSHED)) {
+                branchWriting = null;
             }
         }
 
@@ -188,7 +199,7 @@ public class RegularPipeline {
         inFlight.clear();
         inFlight.addAll(stillInFlight);
 
-        if (inFlight.isEmpty() && pendingBranch == null && !program.hasInstructionAt(pc)) {
+        if (inFlight.isEmpty() && branchWriting == null && pendingBranch == null && !program.hasInstructionAt(pc)) {
             finished = true;
         }
     }
@@ -215,6 +226,7 @@ public class RegularPipeline {
 
     /** EX: advance one EX cycle in the functional unit, or go to MEM when EX is finished. */
     private void doExStage(PipelineInstruction p) {
+        captureStoreData(p);
         if (p.exCyclesDone < p.exLatency) {
             // Move to the next EX cycle of the (pipelined) unit, if it is free.
             String nextSlot = exSlot(p.unit, p.exCyclesDone + 1);
@@ -235,14 +247,9 @@ public class RegularPipeline {
         // EX is finished: try to enter MEM.
         boolean canEnter = !busy.contains(MEM_STAGE);
 
-        // A store needs the value it writes at the start of MEM (it can be forwarded).
-        if (canEnter && p.instruction.isStore()) {
-            MemoryValue value = readOperand(p, p.instruction.getStoreValueRegister());
-            if (value == null) {
-                canEnter = false;
-            } else {
-                p.operand2 = value;
-            }
+        // A store needs the value it writes by the start of MEM (it can be forwarded).
+        if (canEnter && p.instruction.isStore() && p.operand2 == null) {
+            canEnter = false;
         }
 
         if (canEnter) {
@@ -277,6 +284,7 @@ public class RegularPipeline {
             } else {
                 p.operand1 = value1;
                 p.operand2 = value2;
+                captureStoreData(p);
             }
         }
 
@@ -334,7 +342,9 @@ public class RegularPipeline {
             return;
         }
         Instruction in = program.get(pc);
-        PipelineInstruction p = new PipelineInstruction(nextSequence, in, unitOf(in), latencyOf(in));
+        // Loads/stores: EX is the 1-cycle address calculation; their entered latency is used in MEM.
+        int exCycles = in.isMemory() ? Math.min(1, latencyOf(in)) : latencyOf(in);
+        PipelineInstruction p = new PipelineInstruction(nextSequence, in, unitOf(in), exCycles);
         nextSequence++;
         p.mark(cycle, "IF");
         busy.add(IF_STAGE);
@@ -358,6 +368,17 @@ public class RegularPipeline {
     //  Helpers for the stages
     // =====================================================================================
 
+    /**
+     * A store takes the value it writes as soon as it is available (from ID on, with forwarding),
+     * and keeps it. It does not have to wait for it before MEM, but it must not read it later than
+     * that: a younger instruction with a shorter latency may write the same register first (WAR).
+     */
+    private void captureStoreData(PipelineInstruction p) {
+        if (p.instruction.isStore() && p.operand2 == null) {
+            p.operand2 = readOperand(p, p.instruction.getStoreValueRegister());
+        }
+    }
+
     /** Called in the last EX cycle: ALU and FP instructions compute their result here. */
     private void finishExecution(PipelineInstruction p) {
         Opcode op = p.instruction.getOpcode();
@@ -374,7 +395,8 @@ public class RegularPipeline {
         p.mark(cycle, "MEM");
 
         if (p.instruction.isMemory()) {
-            if (!memory.issue(p.sequence, p.instruction)) {
+            // Same rule as Tomasulo: memory time = (entered latency - 1) + hit latency (+ miss penalty).
+            if (!memory.issue(p.sequence, p.instruction, latencyOf(p.instruction) - 1)) {
                 throw new IllegalStateException("No free load/store buffer for " + p.instruction);
             }
             // address = base register (read in ID) + offset
@@ -429,7 +451,7 @@ public class RegularPipeline {
             return;
         }
 
-        // Misprediction: remove every younger instruction (the ones fetched in the branch's ID cycle and the cycle after).
+        // Misprediction: remove every younger instruction (fetched in the branch's ID, write-back and decision cycles).
         mispredictions++;
         branch.setNote("mispredicted, actually " + takenText(branch.actualTaken));
         List<PipelineInstruction> keep = new ArrayList<>();
@@ -465,13 +487,7 @@ public class RegularPipeline {
      * 01 a taken branch goes straight to 11. A prediction must be wrong twice before it changes.
      */
     static int nextPredictionBits(int bits, boolean taken) {
-        return switch (bits) {
-            case 3 -> taken ? 3 : 2;
-            case 2 -> taken ? 3 : 0;
-            case 1 -> taken ? 3 : 0;
-            case 0 -> taken ? 1 : 0;
-            default -> throw new IllegalArgumentException("prediction bits must be 0-3, got " + bits);
-        };
+        return simulator.operations.BranchPredictor.next(bits, taken);   // same diagram as Tomasulo
     }
 
     /**

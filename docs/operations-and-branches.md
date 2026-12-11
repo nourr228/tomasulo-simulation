@@ -26,9 +26,12 @@ operands as IEEE-754 raw bits (`Float.floatToRawIntBits` for `.S`,
 ## Fetch and branch recovery
 
 Create one `BranchControl` per simulation run. Its predictor uses the single
-two-bit saturating counter required for the clarified one-branch evaluation
-program, initialized to `11` (strongly taken, state `3`). The indexed predictor
-methods remain for API compatibility; they address this same counter.
+2-bit predictor required for the clarified one-branch evaluation
+program, initialized to `11` (state `3`). It follows the lecture's state diagram
+(`11`: T->11, N->10; `10`: T->11, N->00; `01`: T->11, N->00; `00`: T->01, N->00),
+which is not a plain saturating counter. `BranchPredictor.next` holds the transitions;
+the regular pipeline uses the same function. The indexed predictor methods remain for
+API compatibility; they address these same bits.
 Fetch uses that prediction: a taken prediction redirects
 to the parsed branch target; otherwise fetch continues sequentially.
 
@@ -63,6 +66,16 @@ branches, retirement commits predictor training and statistics exactly once.
 Retirement rejects work that an older unresolved branch could invalidate and
 preserves branch training order. Each engine should create its own
 `BranchControl` so simulator runs do not share predictor state.
+
+### Branch timing in the Tomasulo engine
+
+A branch whose EX ends in cycle X writes back in cycle X+1. This write-back takes one cycle
+and does not use the CDB, because a branch produces no register value. In cycle X+2 the
+branch decides: on a correct prediction, the younger issued instructions are released and
+can start EX in that same cycle; on a misprediction, they are flushed and fetch is redirected.
+In both cases the predictor is trained and the branch completes in X+2. Until then the younger
+instructions keep issuing but do not execute. The timing diagram shows `WB` in X+1 and `BR`
+in X+2.
 
 Read final totals from `getStatistics()`: safely retired branch count, correct and
 incorrect predictions, accuracy from 0.0 to 1.0, and total flushed fetched

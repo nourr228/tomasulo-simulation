@@ -101,8 +101,8 @@ public final class TomasuloComplianceTest {
                 boolean taken=outcomes.charAt(seen)=='T';boolean predicted=state>=2;
                 var i=at(e,seen);check(i.predictedTaken()==predicted && i.actualTaken()==taken,"Branch outcome or prediction mismatch");
                 if(predicted==taken)correct++;
-                state=Math.max(0,Math.min(3,state+(taken?1:-1))); final int expected=state;
-                check(s.branchCounters().values().stream().allMatch(x->x==expected),"Wrong saturating transition");
+                state=simulator.operations.BranchPredictor.next(state,taken); final int expected=state;
+                check(s.branchCounters().values().stream().allMatch(x->x==expected),"Wrong 2-bit state transition");
                 check(s.branchStatistics().correctPredictions()==correct,"Incorrect statistics");seen++;
             }
         }

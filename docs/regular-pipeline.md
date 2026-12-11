@@ -40,13 +40,14 @@ pipeline.getMemory().getMemoryBytes(address, 8);
   every type has its own latency in `PipelineConfig`: FP add/sub, multiply, divide, other integer
   instructions, loads, stores, and branches. `DMUL` uses the multiply latency and `DDIV` the divide
   latency, since the multiplier and divider are shared (lecture slide 81). For loads and stores EX is
-  the address calculation; the cache time is added in MEM. The short constructor
+  the 1-cycle address calculation, and their entered latency is used in MEM (see below). The short constructor
   `PipelineConfig(addSub, mul, div, integer)` uses 1 cycle for loads, stores and branches, as in the
   lecture's integer unit.
 - **Functional units.** These are INT, FP ADD, MUL (FP and integer), and DIV (FP and integer). All are pipelined (DIV.D too),
   so a new instruction can enter a unit every cycle.
-- **MEM.** Loads and stores access the M2 data cache, so MEM takes the hit latency, plus the miss
-  penalty on a miss. Other instructions spend 1 cycle in MEM.
+- **MEM.** Loads and stores access the M2 data cache. MEM lasts `(entered latency - 1) + hit latency`,
+  plus the miss penalty on a miss: exactly the memory execution time of the Tomasulo engine, with the
+  same cache. With a latency of 1, MEM is just the cache time. Other instructions spend 1 cycle in MEM.
 - **Forwarding (RAW).** An ALU or FP result can be used in the cycle after its last EX cycle. A
   loaded value can be used in the cycle after its last MEM cycle. The instruction waits in ID until
   its operands are ready. A store needs its data value only when it enters MEM.
@@ -64,8 +65,9 @@ There are two prediction modes (`RegularPipeline.BranchPrediction`), chosen with
 constructor. `Main.BRANCH_PREDICTION` selects the mode for a run:
 
 - `PREDICT_NOT_TAKEN`: every branch is predicted not taken, so fetch always continues with the next
-  instruction. The outcome is computed in ID and applied one cycle later. A taken branch flushes the
-  two instructions fetched in those two cycles, and the target is fetched after that (2 cycle penalty). A not-taken
+  instruction. The outcome is computed in ID, written back the next cycle and applied the cycle after.
+  A taken branch flushes the three instructions fetched in those three cycles, and the target is fetched
+  after that (3 cycle penalty). A not-taken
   branch costs nothing. The 2-bit bits are not used.
 - `TWO_BIT_DYNAMIC` (the default of the 4-argument constructor): the 2-bit predictor described below.
 
@@ -74,8 +76,9 @@ constructor. `Main.BRANCH_PREDICTION` selects the mode for a run:
 - The prediction is made when the branch is fetched (IF). If the prediction is taken, the next fetch
   comes from the branch target.
 - The branch compares its registers in ID, using forwarding. If an operand is not ready, the branch
-  waits in IF, as in Practice Assignment 2 (C). The outcome is computed in ID and applied (bits updated, flush if wrong) at the end of the next cycle,
-  the same rule as the Tomasulo engine.
+  waits in IF, as in Practice Assignment 2 (C). The outcome is computed in ID (cycle X), the branch writes it back
+  in X+1 (1 cycle), and the decision (bits updated, flush if wrong) is applied in X+2, the same rule as
+  the Tomasulo engine. The write-back cycle is shown with the note "branch write-back".
 - The bits are then updated using the lecture's 2-bit state diagram (slide 78). It is not a plain
   counter:
 
@@ -87,12 +90,12 @@ constructor. `Main.BRANCH_PREDICTION` selects the mode for a run:
   | `00` (predict not taken) | `01` | `00` |
 - A branch with a latency above 1 is still resolved in ID; its latency only sets how long it uses the
   integer unit in EX.
-- **Wrong prediction:** the instructions fetched in the branch's ID cycle and in the following cycle are
-  flushed (shown in the table with the note "flushed"). The correct instruction is fetched in the cycle
-  after the decision, so the penalty is 2 cycles. A correct prediction costs nothing.
+- **Wrong prediction:** the instructions fetched in the branch's ID, write-back and decision cycles
+  are flushed (shown in the table with the note "flushed"). The correct instruction is fetched in the
+  cycle after the decision, so the penalty is 3 cycles. A correct prediction costs nothing.
 
-Note: M4's `BranchPredictor` starts at `01` and uses a plain saturating counter. The pipeline keeps its
-own prediction bits so it can start at `11` and follow the lecture's diagram.
+Note: the transitions come from M4's `BranchPredictor.next`, so Tomasulo and the pipeline use the
+same state diagram. The pipeline keeps its own copy of the bits (one per run).
 
 ## Memory and cache
 
