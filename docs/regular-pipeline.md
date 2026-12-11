@@ -54,13 +54,9 @@ pipeline.getMemory().getMemoryBytes(address, 8);
 - **Structural hazards.** A special hazard-detection unit allows one instruction per cycle in each
   of IF, ID, MEM, and WB, and in each EX cycle of a unit. If two instructions want the same part in
   the same cycle, the **older one wins** and the younger one stalls where it is.
-- **In-order completion (includes WAW).** Following the instructor's practice-assignment solutions,
-  an instruction that writes a register cannot enter EX while an older instruction that is still in
-  EX has a longer EX latency, or writes the same register. Stores and branches (no register) enter
-  EX normally. No instruction enters MEM ahead of an older one still in EX. Instructions therefore
-  reach MEM and WB in program order, and registers are always written in program order.
-  Note: lecture slide 84 shows independent instructions completing out of order; this simulator
-  does not allow that (e.g. an ADD.D after a MUL.D waits in ID until the MUL.D leaves EX).
+- **WAW.** An instruction cannot enter EX while an older instruction that writes the same register
+  is still in EX. Registers are therefore always written in program order. Independent
+  instructions may complete out of order, as on lecture slide 84.
 - **WAR.** This cannot happen: instructions read their registers in order, and forwarding only
   takes values from older instructions.
 

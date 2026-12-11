@@ -78,14 +78,14 @@ public class RegularPipelineTest {
         equal("cache hit", p.getRows().get(1).getNote());
     }
 
-    /** In-order completion: a 1-cycle ADDI waits in ID while the older 2-cycle ADD.D is in EX. */
+    /** Two instructions want MEM in the same cycle: the older one goes first. */
     private static void memStageStructuralHazard() {
         RegularPipeline p = run("""
                 ADD.D F2, F0, F0
                 ADDI R1, R0, #1
                 """, new PipelineConfig(2, 1, 1, 1), 1, 0);
         row(p, 0, 1, "IF ID A1 A2 MEM WB");
-        row(p, 1, 2, "IF ID Stall EX MEM WB");   // would otherwise finish before the ADD.D
+        row(p, 1, 2, "IF ID EX Stall MEM WB");
     }
 
     /** A younger write to the same register waits, so the final value is the younger one. */
@@ -456,7 +456,7 @@ public class RegularPipelineTest {
                 """, config, 1, 0);
         row(p, 0, 1, "IF ID A1 A2 MEM WB");
         row(p, 1, 2, "IF ID A1 A2 A3 A4 MEM WB");
-        row(p, 2, 3, "IF ID Stall Stall Stall M1 MEM WB");   // in-order completion: waits for the 4-cycle SUB.D
+        row(p, 2, 3, "IF ID M1 MEM WB");
     }
 
     // ---------- Helpers ----------
