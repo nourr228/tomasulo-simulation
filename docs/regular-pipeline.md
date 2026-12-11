@@ -73,11 +73,12 @@ constructor. `Main.BRANCH_PREDICTION` selects the mode for a run:
   It predicts taken in states `10` and `11`.
 - The prediction is made when the branch is fetched (IF). If the prediction is taken, the next fetch
   comes from the branch target.
-- **Same rule as the Tomasulo engine.** The branch reads its registers in ID like any other
-  instruction (with forwarding; it waits in ID if one is not ready). It executes in the integer unit
-  for its latency and knows its outcome in its **last EX cycle (X)**. It writes the outcome back in
-  X+1 (1 cycle), and the decision (bits updated, flush if wrong) is applied at the **start of X+2**.
-  The branch itself then simply continues through MEM and WB.
+- The branch reads its registers in ID like any other instruction (with forwarding; it waits in ID
+  if one is not ready). It executes in the integer unit for its latency and knows its outcome in its
+  **last EX cycle (X)**. The outcome is forwarded, so the decision (bits updated, flush if wrong) is
+  applied at the **start of X+1**. This is one cycle earlier than the Tomasulo engine, which first
+  writes the outcome back in X+1 and decides in X+2. The branch itself then simply continues
+  through MEM and WB.
 - **No speculation.** Instructions after an unresolved branch are fetched and decoded, but they wait
   in ID and cannot enter EX before the decision (like Tomasulo's issued-but-blocked instructions).
   A second branch is not fetched until the first one is decided, so each prediction uses bits already

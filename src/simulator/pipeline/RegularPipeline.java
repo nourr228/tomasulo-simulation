@@ -26,9 +26,9 @@ import simulator.operations.Operations;
  *    the MEM stage in the same cycle, the older one goes first and the younger one stalls.
  *  - WAW hazards: an instruction cannot enter EX while an older instruction that writes the
  *    same register is still in EX (so registers are always written in program order).
- *  - Branches work exactly like in the Tomasulo engine: they read their operands in ID, execute in the
- *    integer unit for their latency and know their outcome in the last EX cycle (X). They write it back
- *    in X+1 (1 cycle) and the decision is applied at the start of X+2. No speculation: instructions
+ *  - Branches read their operands in ID, execute in the integer unit for their latency and know their
+ *    outcome in the last EX cycle (X). The outcome is forwarded: the decision is applied at the start
+ *    of X+1 (one cycle earlier than in the Tomasulo engine, which writes it back first). No speculation: instructions
  *    after an unresolved branch are fetched and decoded but wait in ID (no EX) until the decision, and
  *    a second branch is not fetched until then. They are predicted either with a 2-bit predictor
  *    (starts at 11 = taken) that follows the lecture's state diagram (slide 78), or always as
@@ -68,7 +68,7 @@ public class RegularPipeline {
     private long nextSequence = 0;
     private boolean finished = false;
 
-    /** How branches are predicted when they are fetched. Either way, the outcome is computed in the last EX cycle, written back the next cycle and applied the cycle after. */
+    /** How branches are predicted when they are fetched. Either way, the outcome is computed in the last EX cycle and applied at the start of the next cycle. */
     public enum BranchPrediction {
         /** Dynamic 2-bit predictor, starting at 11, following the lecture's state diagram (project clarifications). */
         TWO_BIT_DYNAMIC,
@@ -85,10 +85,8 @@ public class RegularPipeline {
     private PipelineInstruction unresolvedBranch = null;
     /** Branch whose last EX cycle (outcome computed) is this cycle. */
     private PipelineInstruction branchToResolve = null;
-    /** Branch whose EX ended last cycle; it writes back its outcome (1 cycle) in this cycle. */
+    /** Branch whose EX ended last cycle; its decision is applied at the start of this cycle. */
     private PipelineInstruction branchWriting = null;
-    /** Branch that wrote back last cycle; its decision is applied at the start of this cycle. */
-    private PipelineInstruction pendingBranch = null;
 
     // Statistics
     private int completedCount = 0;
@@ -142,20 +140,15 @@ public class RegularPipeline {
         busy.clear();
         branchToResolve = null;
 
-        // Same rule as Tomasulo: the branch computes its outcome in its last EX cycle (X), writes it
-        // back in X+1 (1 cycle) and decides at the START of X+2, before the stages move. On a correct
-        // prediction the waiting instructions can enter EX in X+2; on a wrong one they are flushed and
-        // the correct instruction is fetched in X+2.
-        if (pendingBranch != null) {
-            PipelineInstruction decided = pendingBranch;
-            pendingBranch = null;
+        // The branch computes its outcome in its last EX cycle (X); the outcome is forwarded and the
+        // decision is applied at the START of X+1, before the stages move. On a correct prediction the
+        // waiting instructions can enter EX in X+1; on a wrong one they are flushed and the correct
+        // instruction is fetched in X+1.
+        if (branchWriting != null) {
+            PipelineInstruction decided = branchWriting;
+            branchWriting = null;
             unresolvedBranch = null;
             applyBranchResolution(decided);
-        }
-        if (branchWriting != null) {
-            pendingBranch = branchWriting;
-            branchWriting = null;
-            pendingBranch.setNote("branch write-back in cycle " + cycle);
         }
 
         // Move the instructions forward, starting from the END of the pipeline.
@@ -204,7 +197,7 @@ public class RegularPipeline {
         inFlight.clear();
         inFlight.addAll(stillInFlight);
 
-        if (inFlight.isEmpty() && unresolvedBranch == null && branchWriting == null && pendingBranch == null
+        if (inFlight.isEmpty() && unresolvedBranch == null && branchWriting == null
                 && !program.hasInstructionAt(pc)) {
             finished = true;
         }
@@ -384,7 +377,7 @@ public class RegularPipeline {
     private void finishExecution(PipelineInstruction p) {
         Opcode op = p.instruction.getOpcode();
         if (op.isBranch()) {
-            // Outcome known at the end of EX (cycle X): write-back in X+1, decision at the start of X+2.
+            // Outcome known at the end of EX (cycle X): forwarded, decision at the start of X+1.
             p.actualTaken = Operations.evaluateBranch(p.instruction, p.operand1, p.operand2);
             branchToResolve = p;
             return;
