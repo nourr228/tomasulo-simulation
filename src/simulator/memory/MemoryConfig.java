@@ -1,6 +1,5 @@
 package simulator.memory;
 
-/** User-selected sizes and latencies for the data-memory module. All sizes are in bytes. */
 public record MemoryConfig(int memorySizeBytes, int cacheSizeBytes, int blockSizeBytes,
                            int hitLatency, int missPenalty,
                            int loadBufferCount, int storeBufferCount) {

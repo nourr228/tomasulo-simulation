@@ -3,7 +3,6 @@ package gui;
 import simulator.model.Opcode;
 import simulator.parser.InstructionParser;
 
-/** Checks that an infinite loop stops cleanly at the cycle limit, in reasonable time and memory. */
 public final class RunnerStress {
     public static void main(String[] args) {
         for (SimSetup.Mode mode : SimSetup.Mode.values()) {

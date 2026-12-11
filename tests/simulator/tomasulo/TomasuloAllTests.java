@@ -1,6 +1,5 @@
 package simulator.tomasulo;
 
-/** All backend suites; strict by default. No dependency on instructions.txt. */
 public final class TomasuloAllTests {
     @FunctionalInterface private interface Suite { void run() throws Exception; }
     public static void main(String[] args) throws Exception {

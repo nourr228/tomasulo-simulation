@@ -7,19 +7,13 @@ import simulator.model.Instruction;
 import simulator.model.Opcode;
 import simulator.model.Register;
 
-/** Pure instruction calculations shared by the Tomasulo and in-order engines. */
 public final class Operations {
     private Operations() { }
 
-    /**
-     * Calculates an arithmetic instruction from the captured source values.
-     * Floating-point single precision is rounded as a float at each operation.
-     */
     public static MemoryValue execute(Instruction instruction, long source1, long source2) {
         Objects.requireNonNull(instruction, "instruction");
         Opcode opcode = instruction.getOpcode();
         return switch (opcode) {
-            // Integer with a constant
             case ADDI -> MemoryValue.ofLong(source1 + instruction.getImmediate());
             case SUBI -> MemoryValue.ofLong(source1 - instruction.getImmediate());
             case ANDI -> MemoryValue.ofLong(source1 & instruction.getImmediate());
@@ -31,11 +25,10 @@ public final class Operations {
             case DSRL -> MemoryValue.ofLong(source1 >>> instruction.getImmediate());
             case DSRA -> MemoryValue.ofLong(source1 >> instruction.getImmediate());
             case LUI -> MemoryValue.ofLong(instruction.getImmediate() << 16);
-            // Integer with two registers (shift amounts use only the low 6 bits, 0-63)
             case DADD -> MemoryValue.ofLong(source1 + source2);
             case DSUB -> MemoryValue.ofLong(source1 - source2);
             case DMUL -> MemoryValue.ofLong(source1 * source2);
-            case DDIV -> MemoryValue.ofLong(source2 == 0 ? 0 : source1 / source2);   // divide by 0 gives 0
+            case DDIV -> MemoryValue.ofLong(source2 == 0 ? 0 : source1 / source2);
             case AND -> MemoryValue.ofLong(source1 & source2);
             case OR -> MemoryValue.ofLong(source1 | source2);
             case XOR -> MemoryValue.ofLong(source1 ^ source2);
@@ -45,7 +38,6 @@ public final class Operations {
             case DSLLV -> MemoryValue.ofLong(source1 << (source2 & 63));
             case DSRLV -> MemoryValue.ofLong(source1 >>> (source2 & 63));
             case DSRAV -> MemoryValue.ofLong(source1 >> (source2 & 63));
-            // Floating point
             case ADD_S -> MemoryValue.ofFloat(Float.intBitsToFloat((int) source1)
                     + Float.intBitsToFloat((int) source2));
             case SUB_S -> MemoryValue.ofFloat(Float.intBitsToFloat((int) source1)
@@ -66,19 +58,18 @@ public final class Operations {
         };
     }
 
-    /** Calculates an arithmetic instruction from typed register values. */
     public static MemoryValue execute(Instruction instruction, MemoryValue source1, MemoryValue source2) {
         Objects.requireNonNull(instruction, "instruction");
         Objects.requireNonNull(source1, "source1");
         Opcode opcode = instruction.getOpcode();
         if (opcode.format() == Opcode.Format.INTEGER_UPPER) {
-            return execute(instruction, 0, 0);   // LUI reads no register
+            return execute(instruction, 0, 0);
         }
         if (opcode.isIntegerImmediate()) {
             requireType(source1, Register.Type.INTEGER, "source1");
             return execute(instruction, source1.asLong(), 0);
         }
-        if (opcode.isIntegerArithmetic()) {   // DADD, DMUL, AND, SLT, ... use two integer registers
+        if (opcode.isIntegerArithmetic()) {
             Objects.requireNonNull(source2, "source2");
             requireType(source1, Register.Type.INTEGER, "source1");
             requireType(source2, Register.Type.INTEGER, "source2");
@@ -99,7 +90,6 @@ public final class Operations {
                 Double.doubleToRawLongBits(source2.asDouble()));
     }
 
-    /** Evaluates BEQ, BNE, BEQZ or BNEZ using integer register values. */
     public static boolean evaluateBranch(Instruction instruction, long source1, long source2) {
         Objects.requireNonNull(instruction, "instruction");
         return switch (instruction.getOpcode()) {
@@ -111,7 +101,6 @@ public final class Operations {
         };
     }
 
-    /** Evaluates an integer branch from typed register values. */
     public static boolean evaluateBranch(Instruction instruction, MemoryValue source1, MemoryValue source2) {
         Objects.requireNonNull(instruction, "instruction");
         Objects.requireNonNull(source1, "source1");

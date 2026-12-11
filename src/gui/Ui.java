@@ -18,18 +18,8 @@ import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.JTableHeader;
 import javax.swing.table.TableCellRenderer;
 
-/**
- * The small widget kit the GUI is built from: painted buttons, cards, badges, validated number
- * fields, dark tables that highlight what changed since the previous cycle, scroll panes,
- * dropdowns, segmented tabs and vector icons. Everything is drawn with Java2D, so no external
- * library is needed (only the JDK).
- */
 public final class Ui {
     private Ui() {}
-
-    // =====================================================================================
-    //  Text helpers
-    // =====================================================================================
 
     public static JLabel label(String text, Font font, Color color) {
         JLabel l = new JLabel(text);
@@ -38,16 +28,11 @@ public final class Ui {
         return l;
     }
 
-    /** A label that wraps its text to the given width. */
     public static JLabel wrap(String text, Font font, Color color, int width) {
         JLabel l = label("<html><div style='width:" + width + "px'>" + text + "</div></html>", font, color);
         return l;
     }
 
-    /**
-     * Read-only HTML text that wraps to whatever width its container gives it (unlike a JLabel,
-     * its height follows the wrapped text). Used for banners and long explanations.
-     */
     public static JEditorPane text(String html, Font font, Color color) {
         JEditorPane p = new JEditorPane("text/html", "<html><body>" + html + "</body></html>") {
             @Override public Dimension getMinimumSize() { return new Dimension(40, super.getMinimumSize().height); }
@@ -63,7 +48,6 @@ public final class Ui {
         return p;
     }
 
-    /** A panel for scroll panes that always matches the viewport width (so content wraps instead of scrolling sideways). */
     public static class Page extends JPanel implements Scrollable {
         public Page(LayoutManager layout) { super(layout); setOpaque(false); }
         public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
@@ -73,7 +57,6 @@ public final class Ui {
         public boolean getScrollableTracksViewportHeight() { return getParent() != null && getParent().getHeight() > getPreferredSize().height; }
     }
 
-    /** Scrollable page whose content sits at the top and follows the viewport width. */
     public static JScrollPane page(JComponent inner, Insets pad) {
         Page holder = new Page(new BorderLayout());
         holder.add(inner, BorderLayout.NORTH);
@@ -81,7 +64,6 @@ public final class Ui {
         return scroll(holder);
     }
 
-    /** Vertical stack where every child takes the full width. */
     public static JPanel vbox(int gap, Component... parts) {
         JPanel p = transparent(new GridBagLayout());
         GridBagConstraints c = new GridBagConstraints();
@@ -113,7 +95,6 @@ public final class Ui {
     public static Component vgap(int h) { return Box.createVerticalStrut(h); }
     public static Component hgap(int w) { return Box.createHorizontalStrut(w); }
 
-    /** Formats a double for display: 4 -> "4.00", 2.5 -> "2.50", 0.333333 -> "0.333333". */
     public static String num(double d) {
         if (Double.isNaN(d) || Double.isInfinite(d)) return Double.toString(d);
         if (Math.abs(d * 100 - Math.rint(d * 100)) < 1e-9 && Math.abs(d) < 1e13) return String.format("%.2f", d);
@@ -121,10 +102,6 @@ public final class Ui {
         s = s.replaceAll("0+$", "");
         return s.endsWith(".") ? s + "0" : s;
     }
-
-    // =====================================================================================
-    //  Icons (vector, so they look sharp at any scale)
-    // =====================================================================================
 
     public enum Glyph { PLAY, PAUSE, PREV, NEXT, FIRST, LAST, BACK, CHECK, FILE, PLUS, TRASH, EDIT, BOLT, RESET, CHIP, X }
 
@@ -184,13 +161,8 @@ public final class Ui {
         return p;
     }
 
-    // =====================================================================================
-    //  Buttons
-    // =====================================================================================
-
     public enum Kind { PRIMARY, SECONDARY, GHOST, DANGER, SUCCESS }
 
-    /** A rounded, painted button with hover and press feedback. */
     public static class Btn extends JButton {
         private final Kind kind;
         private boolean hover, press;
@@ -255,11 +227,6 @@ public final class Ui {
         }
     }
 
-    // =====================================================================================
-    //  Cards and badges
-    // =====================================================================================
-
-    /** A rounded panel with an optional title, subtitle and header actions. */
     public static class Card extends JPanel {
         private Color fill = Theme.CARD;
         private Color accentStripe;
@@ -284,10 +251,6 @@ public final class Ui {
             super.add(body, BorderLayout.CENTER);
         }
 
-        /*
-         * Cards report a modest preferred width so grid layouts share space by weight instead of
-         * falling back to minimum sizes when long text would make the row wider than the window.
-         */
         @Override public Dimension getPreferredSize() {
             Dimension d = super.getPreferredSize();
             return isPreferredSizeSet() ? d : new Dimension(Math.min(d.width, 280), d.height);
@@ -318,7 +281,6 @@ public final class Ui {
         }
     }
 
-    /** Paints a rounded "pill" with the given text, centered vertically at (x, cy). Returns its width. */
     public static int drawPill(Graphics2D g, String text, int x, int cy, Color color, boolean solid) {
         g.setFont(Theme.TINY_B);
         FontMetrics fm = g.getFontMetrics();
@@ -335,7 +297,6 @@ public final class Ui {
         return w;
     }
 
-    /** A small colored badge component. */
     public static JComponent badge(String text, Color color) {
         return new JComponent() {
             {
@@ -353,7 +314,6 @@ public final class Ui {
         };
     }
 
-    /** Legend chip: a colored rounded square followed by text. */
     public static JComponent legend(String text, Color color) {
         JLabel l = label(text, Theme.SMALL, Theme.MUTED);
         l.setIcon(new Icon() {
@@ -371,7 +331,6 @@ public final class Ui {
         return l;
     }
 
-    /** A big number with a caption, used for summary statistics. */
     public static JPanel stat(String caption, String value, Color color) {
         JPanel p = transparent(new BorderLayout(0, 2));
         JLabel v = label(value, Theme.sans(Font.BOLD, 22f), color);
@@ -380,11 +339,6 @@ public final class Ui {
         return p;
     }
 
-    // =====================================================================================
-    //  Input fields
-    // =====================================================================================
-
-    /** A text field with a rounded border that turns red when invalid and indigo when focused. */
     public static class Field extends JTextField {
         private String placeholder = "";
         private boolean invalid;
@@ -442,10 +396,6 @@ public final class Ui {
         }
     }
 
-    /**
-     * A labelled input with validation: a title, a hint, the field, and an error line.
-     * The validator returns null when the text is valid, otherwise the message to show.
-     */
     public static class Input extends JPanel {
         public final Field field;
         private final JLabel error;
@@ -484,13 +434,11 @@ public final class Ui {
 
         public Input onChange(Runnable r) { listeners.add(r); return this; }
 
-        /** Current validation message (null if valid). */
         public String problem() { return validator.apply(field.getText().trim()); }
         public boolean isValidValue() { return problem() == null; }
         public String text() { return field.getText().trim(); }
         public void setText(String t) { field.setText(t == null ? "" : t); touched = false; refresh(); }
 
-        /** Shows the error even if the user has not typed yet (used when they press Next). */
         public void reveal() { touched = true; refresh(); }
 
         public void refresh() {
@@ -501,7 +449,6 @@ public final class Ui {
         }
     }
 
-    /** Validator for a whole number in [min, max]. Empty input is "required". */
     public static Function<String, String> intRule(int min, int max) {
         return t -> {
             if (t.isEmpty()) return "A value is required";
@@ -515,10 +462,6 @@ public final class Ui {
             }
         };
     }
-
-    // =====================================================================================
-    //  Scroll panes and dropdowns
-    // =====================================================================================
 
     public static JScrollPane scroll(Component view) {
         JScrollPane sp = new JScrollPane(view);
@@ -544,7 +487,6 @@ public final class Ui {
         return p;
     }
 
-    /** Thin rounded scroll bar without arrow buttons. */
     public static class SlimScrollBar extends BasicScrollBarUI {
         @Override protected void configureScrollBarColors() { thumbColor = Theme.BORDER_HI; trackColor = Theme.alpha(Theme.BG, 0); }
         @Override protected JButton createDecreaseButton(int o) { return zero(); }
@@ -566,7 +508,6 @@ public final class Ui {
         }
     }
 
-    /** A dark rounded dropdown. */
     public static <T> JComboBox<T> combo(T[] items) {
         JComboBox<T> box = new JComboBox<>(items);
         box.setFont(Theme.BODY_B);
@@ -623,11 +564,6 @@ public final class Ui {
         return box;
     }
 
-    // =====================================================================================
-    //  Tables
-    // =====================================================================================
-
-    /** Column names + rows of text. Two grids of the same shape can be compared cell by cell. */
     public record Grid(String[] columns, List<String[]> rows) {
         public static Grid of(String... columns) { return new Grid(columns, new ArrayList<>()); }
         public Grid add(Object... cells) {
@@ -639,10 +575,6 @@ public final class Ui {
         public String cell(int r, int c) { return r < rows.size() && c < rows.get(r).length ? rows.get(r)[c] : null; }
     }
 
-    /**
-     * Dark table. Cells that differ from the previous cycle are highlighted in amber, status
-     * columns are drawn as colored badges, and rows can be dimmed (e.g. free stations).
-     */
     public static class Table extends JTable {
         private Grid grid = Grid.of();
         private Grid previous;
@@ -682,7 +614,6 @@ public final class Ui {
 
         private int[] weights;
 
-        /** Relative column widths (applied whenever the columns are rebuilt). */
         public Table widths(int... w) { weights = w; applyWidths(); return this; }
 
         private void applyWidths() {
@@ -690,7 +621,6 @@ public final class Ui {
             for (int i = 0; i < weights.length; i++) getColumnModel().getColumn(i).setPreferredWidth(weights[i] * 20);
         }
 
-        /** With weights, split the table's whole width by them (Swing would add the extra width almost evenly). */
         @Override public void doLayout() {
             int n = getColumnModel().getColumnCount();
             if (weights == null || n != weights.length || getTableHeader().getResizingColumn() != null) {
@@ -721,7 +651,6 @@ public final class Ui {
 
         public int preferredHeight() { return getRowHeight() * Math.max(1, grid.rows().size()) + 34; }
 
-        // Tables stretch to the width they are given; never let their column sum push a page wider.
         @Override public Dimension getPreferredSize() { return new Dimension(120, super.getPreferredSize().height); }
         @Override public Dimension getMinimumSize() { return new Dimension(60, super.getPreferredSize().height); }
 
@@ -731,7 +660,6 @@ public final class Ui {
             };
         }
 
-        /** Wraps the table in a scroll pane whose header matches the dark theme. */
         public JScrollPane inScroll() {
             JScrollPane sp = scroll(this);
             sp.setColumnHeaderView(getTableHeader());
@@ -811,11 +739,6 @@ public final class Ui {
         }
     }
 
-    // =====================================================================================
-    //  Segmented tabs
-    // =====================================================================================
-
-    /** A row of pill-shaped tabs switching between pages (CardLayout). */
     public static class Tabs extends JPanel {
         private final JPanel bar = row(4);
         private final CardLayout cards = new CardLayout();
@@ -900,11 +823,6 @@ public final class Ui {
         }
     }
 
-    // =====================================================================================
-    //  Misc
-    // =====================================================================================
-
-    /** A banner with an icon, used for info / warning / error messages. */
     public static JPanel banner(String html, Color color) {
         JPanel p = new JPanel(new BorderLayout(10, 0)) {
             @Override protected void paintComponent(Graphics g0) {
@@ -938,7 +856,6 @@ public final class Ui {
         return p;
     }
 
-    /** Thin horizontal line. */
     public static JComponent divider() {
         JComponent c = new JComponent() {
             @Override protected void paintComponent(Graphics g) {

@@ -7,11 +7,6 @@ import simulator.model.Opcode;
 import simulator.model.Program;
 import simulator.model.Register;
 
-/**
- * Checks for Module 3 (parser and shared models); run with simulator.parser.ParserModuleTest.
- * The cases follow the project description, the clarifications, and the instruction tables
- * in Lectures 1-2-3 (Figures A.23, A.24, A.25 and the FP operations).
- */
 public final class ParserModuleTest {
     private static int checks;
 
@@ -30,8 +25,6 @@ public final class ParserModuleTest {
         errorsAreReported();
         System.out.println("PASS Module 3: " + checks + " checks");
     }
-
-    // ---------------------------------------------------------------------------------------
 
     private static void projectExample() {
         Program p = parse("""
@@ -57,7 +50,6 @@ public final class ParserModuleTest {
         equal(9, p.get(7).getLineNumber());
     }
 
-    /** Figure A.23: double word (LD/SD), word (LW/SW), single (L.S/S.S) and double (L.D/S.D). */
     private static void loadsAndStores() {
         Instruction ld = one("LD R1,30(R2)");
         equal(Opcode.LD, ld.getOpcode());
@@ -83,7 +75,6 @@ public final class ParserModuleTest {
         equal(4, one("S.S F0,40(R3)").getOpcode().memoryBytes());
         equal(8, one("S.D F0,40(R3)").getOpcode().memoryBytes());
 
-        // LD/SD need R registers, L.D/S.D need F registers.
         fails("LD F0, 0(R1)", "did you mean L.D?");
         fails("L.D R1, 0(R2)", "did you mean LD?");
         fails("SD F0, 0(R1)", "did you mean S.D?");
@@ -92,7 +83,6 @@ public final class ParserModuleTest {
         fails("L.S R1, 0(R2)", "did you mean LW?");
     }
 
-    /** Figure A.24, plus ADDI/SUBI from the project description. */
     private static void integerOperations() {
         String[] immediates = {"ADDI", "SUBI", "DADDI", "DADDIU", "ANDI", "ORI", "XORI", "SLTI", "SLTIU",
                 "DSLL", "DSRL", "DSRA"};
@@ -134,7 +124,6 @@ public final class ParserModuleTest {
             equal(Register.floating(2), in.getDestination());
             equal(List.of(Register.floating(0), Register.floating(6)), in.getSourceRegisters());
         }
-        // ADD/SUB/MUL/DIV written with F registers mean the .D instruction.
         equal(Opcode.ADD_D, one("ADD F1, F2, F3").getOpcode());
         equal(Opcode.SUB_D, one("SUB F1, F2, F3").getOpcode());
         equal(Opcode.MUL_D, one("MUL F1, F2, F3").getOpcode());
@@ -145,7 +134,6 @@ public final class ParserModuleTest {
         fails("ADD.PS F2, F0, F6", "unsupported instruction 'ADD.PS'");
     }
 
-    /** Figure A.25 branches and the label rules. */
     private static void branchesAndLabels() {
         Program p = parse("L: BEQZ R4, L\nBNEZ R4, L\nBEQ R3, R4, L\nBNE R3, R4, L");
         for (Instruction in : p.getInstructions()) {
@@ -154,17 +142,13 @@ public final class ParserModuleTest {
         }
         equal(List.of(Register.integer(4)), p.get(0).getSourceRegisters());
 
-        // Labels on their own line, in front of an instruction, without a space, and in any case.
         equal(0, parse("loop:ADDI R1, R1, #1\nBNE R1, R2, LOOP").get(1).getBranchTarget());
-        // Two labels on one instruction.
         Program two = parse("A: B: ADDI R1, R1, #1\nBNE R1, R2, A\nBNE R1, R2, B");
         equal(0, two.get(1).getBranchTarget());
         equal(0, two.get(2).getBranchTarget());
-        // Forward label, and a label after the last instruction (jump to the end).
         equal(2, parse("BEQ R1, R2, SKIP\nADDI R1, R1, #1\nSKIP: ADDI R2, R2, #1").get(0).getBranchTarget());
         Program exit = parse("BEQZ R1, END\nADDI R1, R1, #1\nEND:");
         equal(exit.size(), exit.get(0).getBranchTarget());
-        // A label line with a comment.
         equal(0, parse("LOOP: ; start\nADDI R1, R1, #1\nBNE R1, R2, LOOP").get(1).getBranchTarget());
 
         fails("L: ADDI R1, R1, #1\nl: ADDI R1, R1, #1", "duplicate label 'l'");
@@ -174,12 +158,10 @@ public final class ParserModuleTest {
         fails("L: BNE F1, F2, L", "expected an integer register");
     }
 
-    /** The code examples on the lecture slides. */
     private static void lectureExamples() {
         equal(5, parse("DADD R1,R2,R3\nDSUB R4,R1,R5\nAND R6,R1,R7\nOR R8,R1,R9\nXOR R10,R1,R11").size());
         equal(4, parse("LD R1,0(R2)\nDSUB R4,R1,R5\nAND R6,R1,R7\nOR R8,R1,R9").size());
         equal(4, parse("L.D F4,0(R2)\nMUL.D F0,F4,F6\nADD.D F2,F0,F8\nS.D F2,0(R2)").size());
-        // Slides 22-23 style: immediates without #, negative immediates, "#" comments.
         Program p = parse("""
                 bne R1, R2, ELSE   # branch if !(i == j)
                 addi R1, R1, 1     # i++
@@ -199,7 +181,7 @@ public final class ParserModuleTest {
         equal("L.D F0, 8(R1)", one("L.D F0, 8 ( R1 )").toString());
         equal("ADD.D F2, F0, F4", one("ADD.D F2 F0 F4").toString());
         equal(2, parse("ADDI R1, R0, #0\r\nADDI R2, R0, #1\r\n").size());
-        equal(1, parse("\uFEFFADDI R1, R0, #0").size());   // a file saved with a BOM
+        equal(1, parse("\uFEFFADDI R1, R0, #0").size());
 
         fails("ADDI R1,R1,#8,", "empty operand");
         fails("ADD.D F2,,F4", "empty operand");
@@ -210,9 +192,9 @@ public final class ParserModuleTest {
         equal(8L, one("ADDI R1, R1, #8 ; add 8").getImmediate());
         equal(8L, one("ADDI R1, R1, #8 // add 8").getImmediate());
         equal(8L, one("ADDI R1, R1, #8 # add 8").getImmediate());
-        equal(8L, one("ADDI R1, R1, #8 #8 times").getImmediate());   // "#8 times" is a comment
+        equal(8L, one("ADDI R1, R1, #8 #8 times").getImmediate());
         equal(8L, one("ADDI R1, R1, #8 #").getImmediate());
-        equal(8L, one("ADDI R1 R1 #8").getImmediate());              // operands separated by spaces
+        equal(8L, one("ADDI R1 R1 #8").getImmediate());
         equal(1, parse("# a whole-line comment\nADDI R1, R1, #8").size());
         fails("ADDI R1, R1, #abc", "expected an immediate value like #8 but found '#abc'");
     }
@@ -222,8 +204,8 @@ public final class ParserModuleTest {
         equal(-32768L, one("ADDI R1, R1, #-32768").getImmediate());
         equal(16L, one("ADDI R1, R1, #0x10").getImmediate());
         equal(8L, one("ADDI R1, R1, #+8").getImmediate());
-        equal(8L, one("ADDI R1, R1, # 8").getImmediate());          // space after #
-        equal(8L, one("ADDI R1, R1, 8").getImmediate());            // # is optional
+        equal(8L, one("ADDI R1, R1, # 8").getImmediate());
+        equal(8L, one("ADDI R1, R1, 8").getImmediate());
         fails("ADDI R1, R1, #32768", "out of range");
         fails("ADDI R1, R1, #-32769", "out of range");
         fails("ADDI R1, R1, #99999999999999999999", "too large");
@@ -253,7 +235,6 @@ public final class ParserModuleTest {
         check(r0.getWarnings().get(0).contains("writes R0"), "warning about writing R0");
     }
 
-    /** The name the user wrote is kept for display; the opcode says what the instruction does. */
     private static void writtenNamesAreKept() {
         Instruction daddiu = one("daddiu R1, R2, #3");
         equal(Opcode.ADDI, daddiu.getOpcode());
@@ -265,11 +246,9 @@ public final class ParserModuleTest {
         equal("ADD F1, F2, F3", one("ADD F1, F2, F3").toString());
         equal("DMULU R1, R2, R3", one("DMULU R1, R2, R3").toString());
 
-        // The written name survives branch-target resolution.
         Instruction branch = parse("L: bne R1, R2, L").get(0);
         equal("BNE R1, R2, L", branch.toString());
 
-        // A name that means a different instruction is rejected.
         Instruction addi = one("ADDI R1, R2, #3");
         rejects(() -> addi.withWrittenMnemonic("SUBI"));
     }
@@ -293,12 +272,9 @@ public final class ParserModuleTest {
         fails("LB R1, 40(R3)", "unsupported instruction 'LB'");
         fails("J LOOP", "unsupported instruction 'J'");
 
-        // A successful parse clears the old errors.
         parser.parse("ADDI R1, R1, #1", "ok");
         equal(0, parser.getErrors().size());
     }
-
-    // ---------------------------------------------------------------------------------------
 
     private static Program parse(String code) {
         return new InstructionParser().parse(code, "test");

@@ -9,11 +9,6 @@ import java.util.Map;
 import simulator.model.Instruction;
 import simulator.model.Program;
 
-/**
- * Lightweight fetch-position helper for one simulation run. Use {@link BranchControl}
- * when the engine also needs a tracked fetch queue, flush lists, and branch statistics;
- * do not keep both objects as independent PC state in the same run.
- */
 public final class ProgramCounter {
     private final Program program;
     private final BranchPredictor predictor;
@@ -21,7 +16,6 @@ public final class ProgramCounter {
     private final Deque<FetchedInstruction> pendingBranches = new ArrayDeque<>();
     private final Map<FetchedInstruction, Boolean> resolvedOutcomes = new IdentityHashMap<>();
 
-    /** Dynamic fetch token preserves the prediction even across repeated loop iterations. */
     public record FetchedInstruction(Instruction instruction, boolean predictedTaken) {
         public FetchedInstruction { Objects.requireNonNull(instruction, "instruction"); }
     }
@@ -38,13 +32,11 @@ public final class ProgramCounter {
     public int getNextInstructionIndex() { return nextInstruction; }
     public boolean hasNext() { return program.hasInstructionAt(nextInstruction); }
 
-    /** Fetches the next instruction and advances along its predicted path. */
     public Instruction fetch() {
         FetchedInstruction fetched = fetchDynamic();
         return fetched == null ? null : fetched.instruction();
     }
 
-    /** Fetches with a token that callers should retain for unambiguous branch resolution. */
     public FetchedInstruction fetchDynamic() {
         if (!hasNext()) return null;
         Instruction instruction = program.get(nextInstruction++);
@@ -59,10 +51,6 @@ public final class ProgramCounter {
         return new FetchedInstruction(instruction, predictedTaken);
     }
 
-    /**
-     * Resolves a fetched branch. Returns true on a prediction miss and redirects the
-     * fetch position; callers use that signal to flush younger queued instructions.
-     */
     public boolean resolve(Instruction branch, boolean taken) {
         Objects.requireNonNull(branch, "branch");
         if (!branch.isBranch()) throw new IllegalArgumentException("instruction is not a branch");
@@ -77,7 +65,6 @@ public final class ProgramCounter {
         return resolve(pending, taken);
     }
 
-    /** Resolves the exact dynamic branch represented by its fetch token. */
     public boolean resolve(FetchedInstruction fetched, boolean taken) {
         Objects.requireNonNull(fetched, "fetched");
         Instruction branch = fetched.instruction();
@@ -97,7 +84,6 @@ public final class ProgramCounter {
         return mispredicted;
     }
 
-    /** Commits predictor training once this branch is safe from older mispredictions. */
     public void retire(FetchedInstruction fetched) {
         Objects.requireNonNull(fetched, "fetched");
         int position = pendingIndexOf(fetched);
@@ -115,7 +101,6 @@ public final class ProgramCounter {
         removePendingIdentity(fetched);
     }
 
-    /** Legacy companion for callers that fetched and resolved by static Instruction only. */
     public void retire(Instruction branch) {
         Objects.requireNonNull(branch, "branch");
         FetchedInstruction resolved = null;
@@ -129,7 +114,6 @@ public final class ProgramCounter {
         retire(resolved);
     }
 
-    /** Drops a wrong-path dynamic branch token without training its predictor. */
     public void discard(FetchedInstruction fetched) {
         Objects.requireNonNull(fetched, "fetched");
         if (!removePendingIdentity(fetched)) {

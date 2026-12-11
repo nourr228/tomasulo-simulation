@@ -5,7 +5,6 @@ import simulator.model.Instruction;
 import simulator.model.Program;
 import simulator.parser.InstructionParser;
 
-/** Focused checks for Module 4; run with simulator.operations.OperationsModuleTest. */
 public final class OperationsModuleTest {
     private static int checks;
 
@@ -114,7 +113,6 @@ public final class OperationsModuleTest {
                 MemoryValue.ofLong(0b1100), MemoryValue.ofLong(0b1010)).asLong());
         equal(0b1110L, Operations.execute(instruction(daddParser, "OR R1, R2, R3"),
                 MemoryValue.ofLong(0b1100), MemoryValue.ofLong(0b1010)).asLong());
-        // Every integer instruction from Lectures 1-2-3
         equal(12L, Operations.execute(instruction(daddParser, "DMUL R1, R2, R3"), 3, 4).asLong());
         equal(-3L, Operations.execute(instruction(daddParser, "DDIV R1, R2, R3"), -7, 2).asLong());
         equal(0L, Operations.execute(instruction(daddParser, "DDIV R1, R2, R3"), 7, 0).asLong());
@@ -232,31 +230,30 @@ public final class OperationsModuleTest {
     }
 
     private static void predictorSaturation() {
-        // Lecture state diagram: 11 -N-> 10 -N-> 00 -T-> 01 -T-> 11; 10 -T-> 11; 01 -N-> 00.
         BranchPredictor predictor = new BranchPredictor();
         equal(3, predictor.getState(7));
         check(predictor.predict(7), "official initial 11 state predicts taken");
         predictor.update(7, true);
-        equal(3, predictor.getState(7));               // 11 stays 11 on taken
+        equal(3, predictor.getState(7));
         predictor.update(7, false);
-        equal(2, predictor.getState(7));               // 11 -> 10
+        equal(2, predictor.getState(7));
         check(predictor.predict(7), "10 state still predicts taken");
         predictor.update(7, true);
-        equal(3, predictor.getState(7));               // 10 -> 11 on taken
+        equal(3, predictor.getState(7));
         predictor.update(7, false);
         predictor.update(7, false);
-        equal(0, predictor.getState(7));               // 10 -> 00 directly (not 01)
+        equal(0, predictor.getState(7));
         check(!predictor.predict(7), "00 predicts not taken");
         predictor.update(7, false);
-        equal(0, predictor.getState(7));               // 00 stays 00
+        equal(0, predictor.getState(7));
         predictor.update(7, true);
-        equal(1, predictor.getState(7));               // 00 -> 01
+        equal(1, predictor.getState(7));
         check(!predictor.predict(7), "01 predicts not taken");
         predictor.update(7, false);
-        equal(0, predictor.getState(7));               // 01 -> 00
+        equal(0, predictor.getState(7));
         predictor.update(7, true);
         predictor.update(7, true);
-        equal(3, predictor.getState(7));               // 01 -> 11 directly (not 10)
+        equal(3, predictor.getState(7));
         equal(3, predictor.getState(8));
         check(predictor.predict(8), "existing indexed API observes the shared bits");
         for (int state = 0; state <= 3; state++) {
@@ -279,7 +276,7 @@ public final class OperationsModuleTest {
         check(firstResolution.flushed().getFirst() == wrongPath, "returns exact dynamic wrong-path token");
         equal(1, control.getPredictor().getState(0));
         control.retire(firstBranch);
-        equal(3, control.getPredictor().getState(0));   // 01 -> 11 on taken (lecture diagram)
+        equal(3, control.getPredictor().getState(0));
 
         BranchControl.FetchedInstruction secondBranch = control.fetch();
         check(secondBranch.instruction() == firstBranch.instruction(), "loop repeats static instruction");
@@ -334,7 +331,7 @@ public final class OperationsModuleTest {
         equal(0, control.getStatistics().totalBranches());
 
         control.retire(older);
-        equal(3, control.getPredictor().getState(0));   // only the older branch trains: 01 -> 11
+        equal(3, control.getPredictor().getState(0));
         equal(1, control.getStatistics().totalBranches());
         equal(1, control.getStatistics().incorrectPredictions());
         rejects(() -> control.retire(younger));
@@ -409,7 +406,7 @@ public final class OperationsModuleTest {
         check(pc.resolve(branch, true), "resolves recorded not-taken prediction as a miss");
         equal(1, pc.getPredictor().getState(0));
         pc.retire(branch);
-        equal(3, pc.getPredictor().getState(0));   // 01 -> 11 on taken (lecture diagram)
+        equal(3, pc.getPredictor().getState(0));
         equal(0, pc.getNextInstructionIndex());
         branch = pc.fetch();
         equal(0, pc.getNextInstructionIndex());
@@ -495,9 +492,9 @@ public final class OperationsModuleTest {
 
     private static BranchPredictor weakNotTakenPredictor() {
         BranchPredictor predictor = new BranchPredictor();
-        predictor.update(0, false);   // 11 -> 10
-        predictor.update(0, false);   // 10 -> 00
-        predictor.update(0, true);    // 00 -> 01 (predict not taken)
+        predictor.update(0, false);
+        predictor.update(0, false);
+        predictor.update(0, true);
         return predictor;
     }
 

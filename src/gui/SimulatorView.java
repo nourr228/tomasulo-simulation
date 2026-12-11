@@ -16,14 +16,6 @@ import simulator.model.Instruction;
 import simulator.model.Register;
 import simulator.model.SimulationState;
 
-/**
- * The simulation screen. It shows one recorded cycle at a time; the transport bar moves between
- * cycles (first, previous, play, next, final), and the scrubber jumps anywhere. Everything that
- * changed since the previous cycle is highlighted in amber.
- *
- * Tabs: Overview (the cycle's events, queue, CDB, predictor, instruction status, stations and
- * buffers), Timing diagram, Registers, Memory & cache, Program.
- */
 public final class SimulatorView extends JPanel {
     private final SimSetup setup;
     private final SimulationRunner.Result result;
@@ -42,7 +34,6 @@ public final class SimulatorView extends JPanel {
     private final Scrubber scrubber = new Scrubber();
     private final JPanel finishBanner = Ui.transparent(new BorderLayout());
 
-    // Overview
     private final JPanel events = Ui.transparent(null);
     private final JPanel queue = Ui.transparent(null);
     private final JPanel cdb = Ui.transparent(null);
@@ -56,7 +47,6 @@ public final class SimulatorView extends JPanel {
     private final Ui.Table progressTable = new Ui.Table();
     private final TimingDiagram overviewDiagram = new TimingDiagram();
 
-    // Other tabs
     private final TimingDiagram diagram = new TimingDiagram();
     private final Ui.Table intRegs = new Ui.Table();
     private final Ui.Table fpRegs = new Ui.Table();
@@ -108,10 +98,6 @@ public final class SimulatorView extends JPanel {
         bindKeys();
         go(0);
     }
-
-    // =====================================================================================
-    //  Header, transport and scrubber
-    // =====================================================================================
 
     private JComponent buildHeader(Runnable onEdit, Runnable onNew) {
         JPanel header = new JPanel(new BorderLayout(20, 0)) {
@@ -228,7 +214,6 @@ public final class SimulatorView extends JPanel {
         render();
     }
 
-    /** The timeline slider: drag or click to jump; red ticks = mispredictions, teal ticks = cache misses. */
     private final class Scrubber extends JComponent {
         Scrubber() {
             setPreferredSize(new Dimension(400, 30));
@@ -273,10 +258,6 @@ public final class SimulatorView extends JPanel {
         }
     }
 
-    // =====================================================================================
-    //  Layout of the tabs
-    // =====================================================================================
-
     private static GridBagConstraints at(int x, int y, int w, double wx) {
         GridBagConstraints c = new GridBagConstraints();
         c.gridx = x; c.gridy = y; c.gridwidth = w; c.weightx = wx;
@@ -303,7 +284,6 @@ public final class SimulatorView extends JPanel {
         return Ui.page(inner, new Insets(0, 0, 0, 0));
     }
 
-    /** Keeps a list at the top of its card instead of spreading it over the card's height. */
     private static JComponent top(JComponent list) {
         JPanel p = Ui.transparent(new BorderLayout());
         p.add(list, BorderLayout.NORTH);
@@ -338,8 +318,6 @@ public final class SimulatorView extends JPanel {
         st.content(tableBox(stationTable));
         p.add(st, at(0, 2, 4, 1));
 
-        // Load: Slot, Busy, Instruction, Address, Value, Q base, Cache, Time, Status, Waiting for
-        // Store: Slot, Busy, Instruction, Address, Data, V, Q, Time, Status, Waiting for
         for (Ui.Table t : new Ui.Table[]{loadTable, storeTable}) {
             t.widths(2, 2, 6, 3, 3, 3, 3, 2, 3, 8).badges(8).mono(2).dimWhen(r -> r[1].equals("0")).accentWhen(r -> r[1].equals("1") ? Theme.C_MEM : null);
         }
@@ -347,7 +325,6 @@ public final class SimulatorView extends JPanel {
         lb.content(tableBox(loadTable));
         Ui.Card sb = new Ui.Card("Store buffers", "Stores write the cache in order once their data is ready");
         sb.content(tableBox(storeTable));
-        // Full width each (10 columns): side by side, the headers and values were cut off.
         p.add(lb, at(0, 3, 4, 1));
         p.add(sb, at(0, 4, 4, 1));
         return pageScroll(p);
@@ -442,10 +419,6 @@ public final class SimulatorView extends JPanel {
         c.content(tableBox(programTable));
         return pageScroll(c);
     }
-
-    // =====================================================================================
-    //  Rendering one cycle
-    // =====================================================================================
 
     private void render() {
         Snapshot s = snaps.get(index);
@@ -660,10 +633,6 @@ public final class SimulatorView extends JPanel {
         cacheStats.revalidate();
     }
 
-    // =====================================================================================
-    //  Table contents
-    // =====================================================================================
-
     private static String t(long cycle) { return cycle <= 0 ? "-" : Long.toString(cycle); }
 
     static String fmt(MemoryValue v) {
@@ -724,10 +693,6 @@ public final class SimulatorView extends JPanel {
         return g;
     }
 
-    /**
-     * Store buffers, laid out like the lecture tables: Data = the register being stored,
-     * V = its value (once known), Q = the station that will produce it (while it is not known yet).
-     */
     private Ui.Grid storeBufferGrid(Snapshot s) {
         Ui.Grid g = Ui.Grid.of("Slot", "Busy", "Instruction", "Address", "Data", "V", "Q", "Time", "Status", "Waiting for");
         List<MemorySystem.BufferEntry> entries = s.tomasulo.storeBuffers();
@@ -785,7 +750,6 @@ public final class SimulatorView extends JPanel {
         return g;
     }
 
-    /** Memory as rows of 8 bytes, with the double and integer reading of each row. Changed rows are amber. */
     private Ui.Grid[] memoryGrids(Snapshot s, Snapshot prev) {
         Ui.Grid g = Ui.Grid.of("Addresses", "Bytes (binary)", "Bytes (hex)", "As double", "As integer");
         HexFormat hex = HexFormat.ofDelimiter(" ").withUpperCase();
@@ -803,7 +767,6 @@ public final class SimulatorView extends JPanel {
             g.add(String.format("%4d–%-4d", a, a + 7), SetupWizard.binary(row), hex.formatHex(row), Ui.num(Double.longBitsToDouble(bits)), Long.toString(bits));
             if (changed) changedRows.add(g.rows().size() - 1);
         }
-        // Mark changed rows: the "previous" grid is a copy in which exactly those rows differ.
         Ui.Grid before = Ui.Grid.of(g.columns());
         for (int r = 0; r < g.rows().size(); r++) {
             String[] cells = g.rows().get(r).clone();
@@ -833,10 +796,6 @@ public final class SimulatorView extends JPanel {
     private static String esc(String s) {
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
-
-    // =====================================================================================
-    //  2-bit predictor state diagram
-    // =====================================================================================
 
     private static final class PredictorView extends JComponent {
         int state = 3;

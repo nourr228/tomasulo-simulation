@@ -7,10 +7,6 @@ import java.util.Objects;
 import simulator.model.Opcode;
 import simulator.model.Register;
 
-/**
- * A typed 4- or 8-byte value. Keeping raw bits preserves all 64 integer bits and IEEE-754 values.
- * All memory values use big-endian order: the most significant byte is at the smallest address.
- */
 public record MemoryValue(long rawBits, int byteCount, Register.Type registerType) {
     public MemoryValue {
         Objects.requireNonNull(registerType, "registerType");
@@ -38,7 +34,6 @@ public record MemoryValue(long rawBits, int byteCount, Register.Type registerTyp
         return new MemoryValue(Double.doubleToRawLongBits(value), 8, Register.Type.FLOATING);
     }
 
-    /** Decode LW/LD/L.S/L.D (or the corresponding store's byte representation). */
     public static MemoryValue fromBytes(Opcode opcode, byte[] bytes) {
         Objects.requireNonNull(opcode, "opcode");
         Objects.requireNonNull(bytes, "bytes");
@@ -60,7 +55,6 @@ public record MemoryValue(long rawBits, int byteCount, Register.Type registerTyp
         return buffer.array();
     }
 
-    /** LW sign-extends its 32-bit word; LD returns the full 64-bit integer. */
     public long asLong() {
         if (registerType != Register.Type.INTEGER) {
             throw new IllegalStateException("This value belongs to a floating-point register");
@@ -68,7 +62,6 @@ public record MemoryValue(long rawBits, int byteCount, Register.Type registerTyp
         return byteCount == 4 ? (int) rawBits : rawBits;
     }
 
-    /** A single-precision load is rounded as a float before it is widened to double. */
     public double asDouble() {
         if (registerType != Register.Type.FLOATING) {
             throw new IllegalStateException("This value belongs to an integer register");
@@ -76,7 +69,6 @@ public record MemoryValue(long rawBits, int byteCount, Register.Type registerTyp
         return byteCount == 4 ? Float.intBitsToFloat((int) rawBits) : Double.longBitsToDouble(rawBits);
     }
 
-    /** Prevent accidentally saving a floating-point value with an integer store, or vice versa. */
     public boolean matches(Opcode opcode) {
         return opcode != null && opcode.isMemory() && opcode.memoryBytes() == byteCount
                 && opcode.dataRegisterType() == registerType;

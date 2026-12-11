@@ -5,7 +5,6 @@ import simulator.memory.*;
 import simulator.model.*;
 import simulator.parser.InstructionParser;
 
-/** Standalone tests: no dependencies on JUnit or JavaFX. */
 public final class TomasuloModuleTest {
     private static int checks;
     private static void check(boolean condition, String message) {
@@ -83,7 +82,6 @@ public final class TomasuloModuleTest {
         check(e.getState().cacheStatistics().accesses()==0,"Wrong-path store touched cache");
         check(e.getState().branchStatistics().incorrectPredictions()==1,"Misprediction not recorded");
         check(e.getState().instructions().stream().anyMatch(i -> i.status().equals("FLUSHED") && i.issueCycle()>0),"No issued instruction flushed");
-        // Checkpoint also works when the old producer is still running at the time of recovery.
         e = run("DIV.D F2,F4,F6\nBEQ R1,R0,WRONG\nADD.D F12,F2,F6\nBEQ R0,R0,END\nWRONG: ADD.D F2,F8,F10\nEND:",config(
                 Map.of(f(4),d(50),f(6),d(10),f(8),d(100),f(10),d(100),r(1),n(1)),Map.of(),Map.of(Opcode.BEQ,3),3,2,2,3,3));
         fp(e,2,5); fp(e,12,15);
@@ -105,7 +103,6 @@ public final class TomasuloModuleTest {
         mem(e,0,Opcode.L_D,d(10)); drain(e);
         check(e.getCurrentCycle()==originalCycles,"Reset determinism");
         System.out.println("PASS project loop, predictor and reset ("+originalCycles+" cycles)");
-        // Run the same loop with minimum station/buffer capacity and longer memory execution.
         e = run(loop, config(loopConfig.initialRegisters(), loopConfig.initialMemory(),
                 Map.of(Opcode.L_D, 3, Opcode.S_D, 2, Opcode.BNE, 5),1,1,1,1,1));
         integer(e,1,32);
@@ -154,7 +151,6 @@ END:
         drain(e); integer(e,1,32); integer(e,3,7); integer(e,4,3); integer(e,5,2); integer(e,6,1); fp(e,12,40); fp(e,20,2);
         mem(e,64,Opcode.LW,MemoryValue.ofInt(7)); mem(e,72,Opcode.LD,n(3)); mem(e,80,Opcode.L_S,MemoryValue.ofFloat(2));
         System.out.println("PASS comprehensive fixture ("+e.getCurrentCycle()+" cycles)");
-        // Default hit latency 1, miss penalty 8. No separate address cycle.
         var defaults = SimulationConfig.defaults();
         var unified = new SimulationConfig(3,2,2,1,defaults.latencies(),defaults.memoryConfig(),
                 Map.of(f(4),d(2),f(6),d(5)),Map.of(0,d(10),8,d(20)));

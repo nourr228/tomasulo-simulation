@@ -7,7 +7,6 @@ import simulator.memory.MemorySystem;
 import simulator.memory.MemoryValue;
 import simulator.operations.BranchControl;
 
-/** Read-only, engine-independent view. Pipeline can leave Tomasulo-specific lists empty. */
 public record SimulationState(long cycle, boolean finished,
                               List<RegisterView> integerRegisters, List<RegisterView> floatingRegisters,
                               List<StationView> stations, List<InstructionView> instructions,

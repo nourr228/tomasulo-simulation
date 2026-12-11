@@ -26,29 +26,16 @@ import simulator.model.Program;
 import simulator.model.Register;
 import simulator.parser.InstructionParser;
 
-/**
- * The setup wizard: it asks, one step at a time, for every value the simulator needs and that
- * the code does not fix. It will not move on while a value is missing or invalid, and ends with
- * a review screen where every value can be checked (and edited) before the simulation starts.
- *
- * Steps: Architecture -> Program -> Latencies -> Stations and buffers (Tomasulo only) -> Cache ->
- * Registers -> Memory -> Review.
- */
 public final class SetupWizard extends JPanel {
 
-    /** One page of the wizard. */
     private abstract class Step {
         final String title, subtitle;
         final JPanel view = Ui.transparent(new BorderLayout());
         Step(String title, String subtitle) { this.title = title; this.subtitle = subtitle; }
         boolean applies() { return true; }
-        /** Called every time the step is shown, to refresh it from the setup. */
         void enter() {}
-        /** The values still missing or invalid; empty when the step is complete. */
         abstract List<String> problems();
-        /** Shows every error message and focuses the first invalid field. */
         void reveal() {}
-        /** Copies the entered values into the setup (only called when there are no problems). */
         void save() {}
     }
 
@@ -85,10 +72,6 @@ public final class SetupWizard extends JPanel {
         add(buildMain(), BorderLayout.CENTER);
         show(0);
     }
-
-    // =====================================================================================
-    //  Frame: sidebar with the steps, header, content, footer
-    // =====================================================================================
 
     private JComponent buildSidebar() {
         JPanel side = new JPanel(new BorderLayout()) {
@@ -162,7 +145,6 @@ public final class SetupWizard extends JPanel {
         back.addActionListener(e -> goBack());
         next.addActionListener(e -> goNext());
 
-        // Enter moves on, like a classic wizard (except inside the code editor).
         getInputMap(WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke("ctrl ENTER"), "next");
         getActionMap().put("next", new AbstractAction() {
             public void actionPerformed(ActionEvent e) { if (isShowing()) goNext(); }
@@ -194,7 +176,6 @@ public final class SetupWizard extends JPanel {
         rebuildStepList();
     }
 
-    /** Footer text: how many values are still needed on this step. */
     private void refreshStatus() {
         List<Step> list = active();
         if (index >= list.size()) return;
@@ -229,7 +210,6 @@ public final class SetupWizard extends JPanel {
         else show(index + 1);
     }
 
-    /** Jump to a step from the sidebar or the review screen; only if every step before it is complete. */
     private void jumpTo(Step target) {
         List<Step> list = active();
         int t = list.indexOf(target);
@@ -259,7 +239,6 @@ public final class SetupWizard extends JPanel {
         stepList.repaint();
     }
 
-    /** One entry of the sidebar step list. */
     private final class StepItem extends JComponent {
         private final int number;
         private final Step step;
@@ -322,15 +301,10 @@ public final class SetupWizard extends JPanel {
         return i > 0 ? t.substring(0, i) : t;
     }
 
-    // =====================================================================================
-    //  Shared helpers for steps
-    // =====================================================================================
-
     private static JPanel grid(int cols, int hgap, int vgap) {
         return Ui.transparent(new GridLayout(0, cols, hgap, vgap));
     }
 
-    /** Puts content at the top of a scrollable page. */
     private static JScrollPane page(JComponent inner) {
         return Ui.page(inner, new Insets(2, 2, 10, 14));
     }
@@ -356,10 +330,6 @@ public final class SetupWizard extends JPanel {
     private static Integer parse(Ui.Input in) { return Integer.parseInt(in.text()); }
 
     private static String str(Integer v) { return v == null ? "" : v.toString(); }
-
-    // =====================================================================================
-    //  Step 1: architecture
-    // =====================================================================================
 
     private final class ArchitectureStep extends Step {
         private final JComboBox<Object> combo;
@@ -419,7 +389,6 @@ public final class SetupWizard extends JPanel {
 
         @Override void save() { setup.mode = (SimSetup.Mode) combo.getSelectedItem(); }
 
-        /** Description of one architecture; clicking it also selects it in the dropdown. */
         private final class ModeCard extends Ui.Card {
             private boolean selected;
             ModeCard(SimSetup.Mode mode, String tagline, String[] points) {
@@ -460,10 +429,6 @@ public final class SetupWizard extends JPanel {
             }
         }
     }
-
-    // =====================================================================================
-    //  Step 2: program
-    // =====================================================================================
 
     private static final String COURSE_EXAMPLE = """
             ADDI R1, R0, #0
@@ -637,7 +602,6 @@ public final class SetupWizard extends JPanel {
             result.repaint();
         }
 
-        /** Simple syntax coloring: mnemonics, registers, immediates, labels and comments. */
         private void highlight() {
             StyledDocument doc = editor.getStyledDocument();
             String text;
@@ -688,7 +652,6 @@ public final class SetupWizard extends JPanel {
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
-    /** Line numbers next to the code editor. */
     private static final class LineNumbers extends JComponent {
         private final JTextPane editor;
         LineNumbers(JTextPane editor) {
@@ -718,16 +681,11 @@ public final class SetupWizard extends JPanel {
                     g.setColor(i == caretLine ? Theme.TEXT : Theme.DIM);
                     g.drawString(n, getWidth() - fm.stringWidth(n) - 10, (int) (r.getY() + r.getHeight() - fm.getDescent() - 2));
                 } catch (BadLocationException ignored) {
-                    // line removed while painting
                 }
             }
             g.dispose();
         }
     }
-
-    // =====================================================================================
-    //  Step 3: latencies
-    // =====================================================================================
 
     private final class LatencyStep extends Step {
         private final Map<Opcode, Ui.Input> inputs = new LinkedHashMap<>();
@@ -745,7 +703,6 @@ public final class SetupWizard extends JPanel {
 
         @Override void enter() {
             Map<Opcode, List<String>> used = setup.usedOpcodes();
-            // Keep what was typed when coming back to the step.
             for (Map.Entry<Opcode, Ui.Input> e : inputs.entrySet()) {
                 if (e.getValue().isValidValue()) setup.latencies.put(e.getKey(), parse(e.getValue()));
             }
@@ -753,7 +710,7 @@ public final class SetupWizard extends JPanel {
             list.removeAll();
             for (Map.Entry<Opcode, List<String>> e : used.entrySet()) {
                 Opcode op = e.getKey();
-                if (op.isLoad() || op.isStore()) continue; // timed by the cache hit latency and miss penalty
+                if (op.isLoad() || op.isStore()) continue;
                 String names = String.join(" / ", e.getValue());
                 Ui.Input in = new Ui.Input(names, SimSetup.category(op) + " — " + countOf(op) + " in the program",
                         "e.g. " + example(op), "cycles", Ui.intRule(1, 100));
@@ -796,10 +753,6 @@ public final class SetupWizard extends JPanel {
             inputs.forEach((op, in) -> setup.latencies.put(op, parse(in)));
         }
     }
-
-    // =====================================================================================
-    //  Step 4: stations and buffers (Tomasulo)
-    // =====================================================================================
 
     private final class HardwareStep extends Step {
         private final Ui.Input add, mul, integer, load, store;
@@ -878,7 +831,6 @@ public final class SetupWizard extends JPanel {
 
         @Override List<String> problems() {
             List<String> p = new ArrayList<>(problemsOf(all));
-            // A unit with 0 entries is allowed, but the program can then never issue an instruction that needs it.
             Map<String, Ui.Input> units = new LinkedHashMap<>();
             units.put("FP add / sub", add); units.put("FP multiply", mul); units.put("FP divide", mul);
             units.put("Integer", integer); units.put("Branch", integer);
@@ -902,7 +854,6 @@ public final class SetupWizard extends JPanel {
         }
     }
 
-    /** Bytes as binary, one group of 8 bits per byte, e.g. "01000000 00010000". */
     static String binary(byte[] bytes) {
         StringBuilder sb = new StringBuilder();
         for (byte b : bytes) {
@@ -918,10 +869,6 @@ public final class SetupWizard extends JPanel {
         if (first instanceof ArchitectureStep a && a.combo.getSelectedItem() instanceof SimSetup.Mode m) return m;
         return setup.mode;
     }
-
-    // =====================================================================================
-    //  Step 5: cache
-    // =====================================================================================
 
     private final class CacheStep extends Step {
         private final Ui.Input size, block, hit, miss;
@@ -1037,10 +984,6 @@ public final class SetupWizard extends JPanel {
             setup.missPenalty = parse(miss);
         }
     }
-
-    // =====================================================================================
-    //  Step 6: registers
-    // =====================================================================================
 
     private final class RegistersStep extends Step {
         private final Ui.Field[] ints = new Ui.Field[32];
@@ -1169,10 +1112,6 @@ public final class SetupWizard extends JPanel {
         }
     }
 
-    // =====================================================================================
-    //  Step 7: memory
-    // =====================================================================================
-
     private final class MemoryStep extends Step {
         private final List<MemRow> rows = new ArrayList<>();
         private final JPanel list = Ui.transparent(null);
@@ -1216,7 +1155,7 @@ public final class SetupWizard extends JPanel {
             c.gridy = 0;
             c.insets = new Insets(0, 0, 0, 12);
             c.fill = GridBagConstraints.HORIZONTAL;
-            c.anchor = GridBagConstraints.WEST; // centre every cell vertically so the bytes line up with the inputs
+            c.anchor = GridBagConstraints.WEST;
             c.gridx = 0; c.weightx = 0; setW(a, 120); p.add(a, c);
             c.gridx = 1; setW(t, 210); p.add(t, c);
             c.gridx = 2; setW(v, 170); p.add(v, c);
@@ -1268,7 +1207,6 @@ public final class SetupWizard extends JPanel {
             refreshStatus();
         }
 
-        /** Problem of one row, or null. Checks the address range and overlaps with earlier rows. */
         private String problemOf(MemRow r) {
             int addr;
             try { addr = Integer.parseInt(r.address.getText().trim()); }
@@ -1371,10 +1309,6 @@ public final class SetupWizard extends JPanel {
         }
     }
 
-    // =====================================================================================
-    //  Step 8: review
-    // =====================================================================================
-
     private final class ReviewStep extends Step {
         private final JPanel body = Ui.transparent(null);
 
@@ -1400,7 +1334,7 @@ public final class SetupWizard extends JPanel {
             Map<Opcode, List<String>> used = setup.usedOpcodes();
             List<String> lat = new ArrayList<>();
             for (Map.Entry<Opcode, List<String>> e : used.entrySet()) {
-                if (e.getKey().isLoad() || e.getKey().isStore()) continue; // timed by the cache, not entered
+                if (e.getKey().isLoad() || e.getKey().isStore()) continue;
                 lat.add(String.join(" / ", e.getValue()));
                 lat.add(setup.latencies.get(e.getKey()) + " cycle" + (setup.latencies.get(e.getKey()) == 1 ? "" : "s"));
             }
@@ -1490,7 +1424,6 @@ public final class SetupWizard extends JPanel {
         @Override List<String> problems() { return List.of(); }
     }
 
-    /** Lets the simulator screen return to the review step ("Edit configuration"). */
     public void showReview() {
         show(active().size() - 1);
     }

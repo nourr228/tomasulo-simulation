@@ -6,7 +6,6 @@ import simulator.memory.*;
 import simulator.model.*;
 import simulator.parser.InstructionParser;
 
-/** Requirement-specific acceptance tests. No dependency on instructions.txt or JavaFX. */
 public final class TomasuloComplianceTest {
     private static int passed, failed, pending, checks;
     private static void check(boolean ok, String message) {
@@ -71,7 +70,6 @@ public final class TomasuloComplianceTest {
     }
     private static void integerOpcodes() {
         var p=new StringBuilder();var expected=new LinkedHashMap<Integer,Long>();int dest=3;
-        // Sources stay unchanged. Explicit expected values are independent of Operations.execute.
         Map<Opcode,Long> reg=Map.ofEntries(Map.entry(Opcode.DADD,-5L),Map.entry(Opcode.DSUB,-11L),Map.entry(Opcode.DMUL,-24L),Map.entry(Opcode.DDIV,-2L),Map.entry(Opcode.AND,0L),Map.entry(Opcode.OR,-5L),Map.entry(Opcode.XOR,-5L),Map.entry(Opcode.NOR,4L),Map.entry(Opcode.SLT,1L),Map.entry(Opcode.SLTU,0L),Map.entry(Opcode.DSLLV,-64L),Map.entry(Opcode.DSRLV,2305843009213693951L),Map.entry(Opcode.DSRAV,-1L));
         Map<Opcode,Long> imm=Map.ofEntries(Map.entry(Opcode.ADDI,-5L),Map.entry(Opcode.SUBI,-11L),Map.entry(Opcode.ANDI,0L),Map.entry(Opcode.ORI,-5L),Map.entry(Opcode.XORI,-5L),Map.entry(Opcode.SLTI,1L),Map.entry(Opcode.SLTIU,0L),Map.entry(Opcode.DSLL,-64L),Map.entry(Opcode.DSRL,2305843009213693951L),Map.entry(Opcode.DSRA,-1L),Map.entry(Opcode.LUI,196608L));
         for(Opcode op:Opcode.values())if(op.isIntegerArithmetic()) {
@@ -156,8 +154,6 @@ public final class TomasuloComplianceTest {
             check(at(e,2).executionEnd()<at(e,1).executionStart(),"Independent store unnecessarily serialized");
             check(value(e,16)==99 && ByteBuffer.wrap(e.getMemoryBytes(0,8)).getDouble()==10,"Store results incorrect");
         });
-        // Clarification 2.2: with no address clash, two memory operations run simultaneously and are always
-        // assumed to access different cache blocks, so a shared block never delays either of them.
         test("Same cache block, distinct addresses: clarification 2.2 lets them overlap",()->{
             var e=run("L.D F1,0(R0)\nL.D F2,8(R0)",config(2,Map.of(),Map.of(0,d(4),8,d(2)),Map.of()));
             check(at(e,1).issueCycle()<at(e,0).executionEnd(),"Nonconflicting load issue stalled");
@@ -224,7 +220,6 @@ public final class TomasuloComplianceTest {
                 check(e.getState().cacheStatistics().accesses()==0,"Wrong-path memory touched cache");
             }
         });
-        // Point 1 is a separate implementation task. Strict mode must expose the missing feature.
         if(implementedOnly) {
             pending=8;System.out.println("PENDING 8 dual-memory acceptance tests (--implemented-only); not full compliance");
         } else {

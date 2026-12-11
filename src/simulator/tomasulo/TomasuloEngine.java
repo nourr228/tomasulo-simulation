@@ -6,7 +6,6 @@ import simulator.memory.*;
 import simulator.operations.BranchControl;
 import simulator.operations.Operations;
 
-/** Single-issue, out-of-order Tomasulo engine with one CDB. */
 public final class TomasuloEngine implements SimulationEngine {
     private Program program;
     private SimulationConfig config;
@@ -20,10 +19,8 @@ public final class TomasuloEngine implements SimulationEngine {
     private Map<Long, PendingMemoryOperands> memoryOperands;
     private DynamicInstruction pendingIssue;
     private BranchCheckpoint checkpoint;
-    /** A branch whose EX ended last cycle (no write-back); its outcome is applied (release or flush) at the start of this cycle. */
     private ReservationStation pendingResolve;
     private List<String> events;
-    /** Stores whose memory access finished; they write their result (and free the buffer) the next cycle. */
     private final List<DynamicInstruction> storeWrites = new ArrayList<>();
 
     @Override public void initialize(Program program, SimulationConfig config) {
@@ -69,29 +66,22 @@ public final class TomasuloEngine implements SimulationEngine {
         if (isFinished()) return;
         cycle++;
         events = new ArrayList<>();
-        // Branch timeline: EX ends in cycle X; a branch has no write-back. The decision
-        // (same rule for release and flush) is made in X+1. It is applied before execution,
-        // so released instructions can start EX in that very cycle.
         if (pendingResolve != null) {
             ReservationStation branch = pendingResolve;
             pendingResolve = null;
             resolveBranch(branch);
         }
-        // Execute before broadcasting: a result written in this cycle cannot start a dependent EX yet.
         List<ReservationStation> resolved = executeStations();
         prepareMemory();
         advanceMemory();
         if (!resolved.isEmpty()) pendingResolve = resolved.get(0);
         ReservationStation releasedByWriteBack = writeResult();
         writeStores();
-        // Issue last, but do not reuse a station released by this cycle's CDB.
-        // Other free stations remain eligible and operand forwarding is unchanged.
         fillQueue();
         issue(releasedByWriteBack);
         fillQueue();
         if (memory.getCycle() != cycle) throw new IllegalStateException("Memory clock mismatch");
     }
-    /** One-entry fetched queue. Never fetch a second branch while one is unresolved. */
     private void fillQueue() {
         if (pendingIssue != null) return;
         int index = branches.getNextInstructionIndex();
@@ -107,15 +97,12 @@ public final class TomasuloEngine implements SimulationEngine {
         DynamicInstruction task = pendingIssue;
         Instruction inst = task.instruction();
         if (inst.isMemory()) {
-            // Lecture 13: calculate addresses in issue order, then check older buffers.
-            // A stalled instruction remains at the head of the queue, with no rename/allocation.
             Operand base = registers.capture(inst.getBaseRegister());
             if (!base.ready()) { log("Issue stalled: waiting for base register"); return; }
             int address;
             try {
                 address = memory.effectiveAddress(inst, base.value.asLong());
             } catch (IllegalArgumentException ex) {
-                // An invalid predicted-path address must not fault before branch resolution.
                 if (blocked(task.id)) { log("Issue stalled: waiting for branch before address validation"); return; }
                 throw ex;
             }
@@ -124,7 +111,6 @@ public final class TomasuloEngine implements SimulationEngine {
             if (!memory.issue(task.id, inst, config.latency(inst.getOpcode()) - 1)) { log("Issue stalled: memory buffer full"); return; }
             Operand data = inst.isStore() ? registers.capture(inst.getStoreValueRegister()) : null;
             var operands = new PendingMemoryOperands(task, base, data);
-            // Do not expose a predicted-path load to M2's scheduler until its branch resolves.
             if (!blocked(task.id)) {
                 memory.resolveAddress(task.id, base.value.asLong());
                 operands.addressResolved = true;
@@ -138,11 +124,9 @@ public final class TomasuloEngine implements SimulationEngine {
                     .findFirst().orElse(null);
             if (station == null) { log("Issue stalled: " + type + " stations full"); return; }
             if (inst.isBranch() && checkpoint != null) return;
-            // Capture source operands before changing the destination mapping.
             Operand first = inst.getOpcode() == Opcode.LUI
                     ? new Operand(MemoryValue.ofLong(0), null)
                     : registers.capture(inst.getSource1());
-            // ADDI, SUBI, ANDI, DSLL, LUI, ...: the immediate is stored in Vk (always ready, no Qk).
             Operand second = inst.getOpcode().isIntegerImmediate()
                     ? new Operand(MemoryValue.ofLong(inst.getImmediate()), null)
                     : registers.capture(inst.getSource2());
@@ -170,12 +154,11 @@ public final class TomasuloEngine implements SimulationEngine {
                 task.start = cycle;
                 log("Execution started: " + station.name + " #" + task.id);
             }
-            // Lecture-style assumption: each arithmetic station has its own execution unit.
             if (--station.remaining != 0) continue;
             task.end = cycle;
             station.status = StationStatus.COMPLETED;
             if (task.instruction().isBranch()) {
-                task.status = "WAITING_DECISION";   // no write-back: decided next cycle
+                task.status = "WAITING_DECISION";
                 log("Execution finished: " + station.name + " #" + task.id);
                 resolved.add(station);
             } else {
@@ -188,7 +171,6 @@ public final class TomasuloEngine implements SimulationEngine {
         }
         return resolved;
     }
-    /** Resolve ready operands; M2 schedules the unified memory execution interval. */
     private void prepareMemory() {
         for (PendingMemoryOperands p : memoryOperands.values()) {
             long id = p.task.id;
@@ -202,7 +184,6 @@ public final class TomasuloEngine implements SimulationEngine {
                 p.authorized = true;
             }
             if (!p.addressResolved && p.base.ready()) {
-                // Resolve addresses early for conflict detection, without an extra timed stage.
                 memory.resolveAddress(id, p.base.value.asLong());
                 p.addressResolved = true;
                 p.task.status = "WAITING_MEMORY";
@@ -222,7 +203,6 @@ public final class TomasuloEngine implements SimulationEngine {
         for (MemorySystem.Completion result : memory.tick()) {
             DynamicInstruction task = history.get(result.sequence());
             if (task.start == -1) {
-                // A one-cycle hit can start and finish inside the same tick.
                 task.start = cycle - result.timing().cycles()
                         - (config.latency(task.instruction().getOpcode()) - 1L) + 1;
                 log("Execution started: " + task.station + " #" + task.id);
@@ -251,7 +231,6 @@ public final class TomasuloEngine implements SimulationEngine {
             task.status = "EXECUTING_MEMORY";
         }
     }
-    /** A store writes its result in the cycle after its memory access ends, then frees its buffer. */
     private void writeStores() {
         for (var it = storeWrites.iterator(); it.hasNext();) {
             DynamicInstruction task = it.next();
@@ -306,7 +285,7 @@ public final class TomasuloEngine implements SimulationEngine {
         }
         checkpoint = null;
         station.clear();
-        finish(task); // BranchControl trains the predictor here, once.
+        finish(task);
     }
     private void flushAfter(long id) {
         for (ReservationStation station : stations) {

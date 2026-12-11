@@ -8,26 +8,11 @@ import java.util.Objects;
 
 import simulator.model.Instruction;
 
-/**
- * Cycle-by-cycle load/store buffers shared by the Tomasulo engine and the regular pipeline.
- * The engine supplies register operands when ready; this module owns addresses, cache timing,
- * memory ordering, and load results. It does not change the register file or arbitrate the CDB.
- *
- * Tomasulo supports two active requests (clarification 2.2: always assumed to use different cache
- * blocks, so they never wait for each other's block); regular mode supports one.
- * The oldest eligible request uses a free port; a younger independent
- * request may bypass an older request waiting for operands. Stores need explicit authorization
- * from the engine, after all older branches are resolved, before they may change memory.
- */
 public final class MemorySystem {
     public enum State {
         WAITING, EXECUTING, READY
     }
 
-    /**
-     * Read-only occupied buffer entry for the GUI. Unknown address/value/timing fields are null.
-     * L1/S1 etc. identify physical slots; sequence identifies a dynamic instruction, even in loops.
-     */
     public record BufferEntry(String slot, long sequence, Instruction instruction, State state,
                               Integer address, MemoryValue storeValue, MemoryValue loadResult,
                               boolean storeAuthorized, long issuedCycle, long startedCycle,
@@ -35,7 +20,6 @@ public final class MemorySystem {
                               DataCache.AccessTiming timing, String waitingReason) {
     }
 
-    /** Emitted once on completion. Loads still occupy their buffer until releaseLoad is called. */
     public record Completion(long sequence, Instruction instruction, int address, MemoryValue value,
                              long cycle, DataCache.AccessTiming timing) {
     }
@@ -69,13 +53,11 @@ public final class MemorySystem {
     private final Memory memory;
     private final DataCache cache;
     private final boolean lectureIssuePolicy;
-    // Successful issues have increasing sequence numbers, so iteration is always in program order.
     private final Map<Long, Entry> entries = new LinkedHashMap<>();
     private final List<Entry> activeRequests = new ArrayList<>();
     private final int maxConcurrentOperations;
     private long cycle;
     private long lastIssuedSequence = -1;
-    /** Buffers freed by a write-back / completion in the current cycle; they still block issue this cycle. */
     private record Released(long sequence, boolean load, int address, int bytes) {}
     private final List<Released> releasedThisCycle = new ArrayList<>();
 
@@ -83,25 +65,18 @@ public final class MemorySystem {
         this(config, false);
     }
 
-    /** Tomasulo opts in to address-based issue and independent-store ordering. */
     public MemorySystem(MemoryConfig config, boolean lectureIssuePolicy) {
         this.lectureIssuePolicy = lectureIssuePolicy;
         this.maxConcurrentOperations = lectureIssuePolicy ? 2 : 1;
         this.config = Objects.requireNonNull(config, "config");
         memory = new Memory(config.memorySizeBytes());
-        cache = new DataCache(memory, config); // Starts empty, even when main memory is preloaded.
+        cache = new DataCache(memory, config);
     }
 
-    /**
-     * Reserve a load or store buffer. Return false if that kind of buffer is full (issue must stall).
-     * The engine must issue in program order and use an increasing dynamic ID, NOT Instruction.index.
-     * An ID from a full-buffer attempt may be retried; a successfully issued ID must never be reused.
-     */
     public boolean issue(long sequence, Instruction instruction) {
         return issue(sequence, instruction, 0);
     }
 
-    /** Optional opcode-specific delay, counted in the same memory execution interval. */
     public boolean issue(long sequence, Instruction instruction, int extraExecutionCycles) {
         if (extraExecutionCycles < 0) throw new IllegalArgumentException("Negative execution delay");
         Objects.requireNonNull(instruction, "instruction");
@@ -133,10 +108,6 @@ public final class MemorySystem {
         return null;
     }
 
-    /**
-     * Resolve effective address = integer base-register value + the parsed instruction's byte offset.
-     * Call when the base operand is ready, independently of whether a store's data is ready.
-     */
     public void resolveAddress(long sequence, long baseValue) {
         Entry entry = requireWaiting(sequence);
         if (entry.address != null) {
@@ -146,7 +117,6 @@ public final class MemorySystem {
         entry.address = address;
     }
 
-    /** Validate the byte range without allocating a buffer or touching the cache. */
     public int effectiveAddress(Instruction instruction, long baseValue) {
         long effective;
         try {
@@ -162,7 +132,6 @@ public final class MemorySystem {
         return address;
     }
 
-    /** Lecture 13: check active older buffers before issuing a memory instruction. */
     public String issueConflict(long sequence, Instruction instruction, int address) {
         for (Entry older : entries.values()) {
             if (older.sequence >= sequence) break;
@@ -173,7 +142,6 @@ public final class MemorySystem {
                 return "Address clash with older instruction " + older.sequence;
             }
         }
-        // An older clashing instruction that wrote back in THIS cycle only lets the next one issue next cycle.
         if (lectureIssuePolicy) {
             for (Released older : releasedThisCycle) {
                 if (older.sequence >= sequence) continue;
@@ -186,7 +154,6 @@ public final class MemorySystem {
         return "";
     }
 
-    /** Supply store data after its register dependency is ready (SW/SD/S.S/S.D). */
     public void resolveStoreValue(long sequence, MemoryValue value) {
         Entry entry = requireWaiting(sequence);
         requireStore(entry);
@@ -201,25 +168,15 @@ public final class MemorySystem {
         entry.storeValue = value;
     }
 
-    /**
-     * The engine calls this only when a store cannot be discarded by an older branch/exception.
-     * Authorization alone does not write anything: operand, ordering, and cache timing checks remain.
-     */
     public void authorizeStore(long sequence) {
         Entry entry = requireWaiting(sequence);
         requireStore(entry);
         entry.storeAuthorized = true;
     }
 
-    /**
-     * Advance exactly one cycle. Starting a request consumes its first access cycle immediately:
-     * an access with latency 1 issued in cycle 0 completes on tick 1. A port released by completion cannot start
-     * another request in the same cycle. Returned events never publish directly to the CDB.
-     */
     public List<Completion> tick() {
         cycle++;
         releasedThisCycle.clear();
-        // Select before advancing: a port freed by completion is available next tick.
         for (Entry entry : entries.values()) {
             if (activeRequests.size() >= maxConcurrentOperations) break;
             if (entry.state != State.WAITING || !blockingReason(entry).isEmpty()) continue;
@@ -233,7 +190,6 @@ public final class MemorySystem {
         for (Entry entry : activeRequests) {
             if (--entry.remainingCycles == 0) finished.add(entry);
         }
-        // Stable tie-break for simultaneous completions and cache replacement.
         finished.sort(java.util.Comparator.comparingLong(entry -> entry.sequence));
         List<Completion> results = new ArrayList<>();
         for (Entry completed : finished) {
@@ -248,8 +204,6 @@ public final class MemorySystem {
                 value = completed.storeValue;
                 cache.completeWrite(completed.address, value.toBytes(), completed.timing);
                 if (lectureIssuePolicy) {
-                    // Tomasulo: the store keeps its buffer through its write-result cycle (the next cycle);
-                    // the engine then frees it with releaseStore.
                     completed.state = State.READY;
                 } else {
                     entries.remove(completed.sequence);
@@ -263,10 +217,6 @@ public final class MemorySystem {
         return List.copyOf(results);
     }
 
-    /**
-     * Called after the engine selects a completed load for CDB publication / pipeline write-back.
-     * Keeping READY loads until then prevents reusing a buffer before bus contention is resolved.
-     */
     public void releaseStore(long sequence) {
         Entry entry = requireEntry(sequence);
         if (!entry.instruction.isStore() || entry.state != State.READY) {
@@ -285,11 +235,6 @@ public final class MemorySystem {
         entries.remove(sequence);
     }
 
-    /**
-     * Discard all younger memory requests after a mispredicted branch. IDs belong to the engine's
-     * dynamic instruction order, so repeated loop instructions and reusable slots remain distinct.
-     * Completed stores cannot be undone; authorizeStore must not be called on an unsafe path.
-     */
     public int flushAfter(long sequence) {
         activeRequests.removeIf(entry -> entry.sequence > sequence);
         int before = entries.size();
@@ -319,17 +264,15 @@ public final class MemorySystem {
             if (older.sequence >= candidate.sequence) {
                 break;
             }
-            // A READY load already captured its old value. It cannot be harmed by a later store.
             if (older.state == State.READY) {
                 continue;
             }
             if (candidate.instruction.isLoad() && older.instruction.isLoad()) {
-                continue; // Two reads do not clash, even if an older read has an unknown address.
+                continue;
             }
             if (!lectureIssuePolicy && candidate.instruction.isStore() && older.instruction.isStore()) {
-                return "Waiting for older store " + older.sequence; // Preserve store order (WAW).
+                return "Waiting for older store " + older.sequence;
             }
-            // An unknown earlier address could overlap. Do not guess that the accesses differ.
             if (older.address == null) {
                 return "Waiting for older address " + older.sequence;
             }
@@ -337,15 +280,11 @@ public final class MemorySystem {
                 return "Address clash with older instruction " + older.sequence;
             }
         }
-        // Clarification 2.2: with no address clash, two memory operations run at the same time, and they
-        // are always assumed to access different cache blocks. So only the number of ports limits them,
-        // never the block they touch (their bytes cannot overlap: that would be an address clash).
         if (activeRequests.size() >= maxConcurrentOperations) return "Waiting for data-cache port";
         return "";
     }
 
     private static boolean overlaps(Entry first, Entry second) {
-        // Use byte ranges, not just equal starting addresses: an LD can overlap part of an SW.
         return rangesOverlap(first.address, first.instruction.getOpcode().memoryBytes(),
                 second.address, second.instruction.getOpcode().memoryBytes());
     }
@@ -425,12 +364,10 @@ public final class MemorySystem {
         return cache.getStatistics();
     }
 
-    /** Read committed backing bytes for display, without causing a simulated cache access. */
     public byte[] getMemoryBytes(int address, int length) {
         return memory.readBytes(address, length);
     }
 
-    /** Preload only before the first tick, with no issued requests; the cache remains cold. */
     public void preloadBytes(int address, byte[] bytes) {
         if (cycle != 0 || !entries.isEmpty()) {
             throw new IllegalStateException("Preload memory before issuing or ticking the simulation");
@@ -443,7 +380,6 @@ public final class MemorySystem {
         preloadBytes(address, Objects.requireNonNull(value, "value").toBytes());
     }
 
-    /** Reset data, buffers, cache, statistics, IDs, and clock. Reapply initial values afterwards. */
     public void reset() {
         entries.clear();
         activeRequests.clear();

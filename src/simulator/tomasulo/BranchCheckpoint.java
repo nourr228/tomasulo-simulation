@@ -4,7 +4,6 @@ import java.util.Map;
 import simulator.model.Register;
 import simulator.memory.MemoryValue;
 
-/** Saved rename map that continues to receive older, correct broadcasts. */
 final class BranchCheckpoint {
     final long branchId;
     final Map<Register, RegisterEntry> registers;

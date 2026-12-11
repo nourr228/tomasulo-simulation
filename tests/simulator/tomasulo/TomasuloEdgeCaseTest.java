@@ -6,7 +6,6 @@ import simulator.model.*;
 import simulator.memory.*;
 import simulator.parser.InstructionParser;
 
-/** Independent sequential oracle plus cycle-level invariants. No JUnit required. */
 public final class TomasuloEdgeCaseTest {
     private static int checks, passed, failed;
     private static String context;
@@ -59,8 +58,6 @@ public final class TomasuloEdgeCaseTest {
         var executing=buffers.stream().filter(b->b.state()==MemorySystem.State.EXECUTING).toList();
         check(executing.size()<=2,"More than two memory operations active");
         if(executing.size()==2){
-            // Clarification 2.2: they may share a cache block, but never a byte (that would be an address clash
-            // between a load/store pair or two stores).
             var a=executing.get(0);var b=executing.get(1);
             int aEnd=a.address()+a.instruction().getOpcode().memoryBytes(), bEnd=b.address()+b.instruction().getOpcode().memoryBytes();
             boolean bothLoads=a.instruction().isLoad() && b.instruction().isLoad();
@@ -79,8 +76,6 @@ public final class TomasuloEdgeCaseTest {
             if(i.executionEnd()>0)check(i.executionEnd()>=i.executionStart() && i.executionEnd()<=cycle,"Execution end order");
             if(i.executionEnd()>0 && !i.instruction().isMemory())
                 check(i.executionEnd()-i.executionStart()+1==c.latency(i.instruction().getOpcode()),"Configured arithmetic/branch execution latency violated");
-            // Stores write back the cycle after their EX ends, without using the CDB.
-            // A branch has no write-back: it decides (completes) one cycle after its EX ends.
             boolean noCdb=i.instruction().isStore() || i.instruction().isBranch();
             if(i.instruction().isStore())check(i.writeResultCycle()<0 || (i.executionEnd()>0 && i.writeResultCycle()==i.executionEnd()+1),"Store write-back timing");
             if(i.instruction().isBranch())check(i.writeResultCycle()<0,"A branch must not write back");
@@ -112,7 +107,6 @@ public final class TomasuloEdgeCaseTest {
         check(s.integerRegisters().stream().allMatch(x->x.producerId()==null) && s.floatingRegisters().stream().allMatch(x->x.producerId()==null),"Register tag leak");
         return e;
     }
-    // Independent architectural reference: no Operations, MemorySystem, cache or engine scheduling.
     private static void compare(String source,SimulationConfig c) {
         Program p=parse(source); long[] ir=new long[32];double[] fp=new double[32];byte[] memory=new byte[c.memoryConfig().memorySizeBytes()];
         c.initialRegisters().forEach((k,v)->{if(k.isInteger())ir[k.number()]=v.asLong();else fp[k.number()]=v.asDouble();});

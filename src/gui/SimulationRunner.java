@@ -17,14 +17,9 @@ import simulator.pipeline.RegisterFile;
 import simulator.pipeline.RegularPipeline;
 import simulator.tomasulo.TomasuloEngine;
 
-/**
- * Runs the chosen engine from cycle 0 to the end and records a {@link Snapshot} after every
- * cycle. The engines themselves (M1 Tomasulo, M5 regular pipeline) are used unchanged.
- */
 public final class SimulationRunner {
     private SimulationRunner() {}
 
-    /** All recorded cycles, plus an error message if the run stopped early (e.g. infinite loop). */
     public record Result(SimSetup.Mode mode, List<Snapshot> snapshots, String error) {
         public Snapshot last() { return snapshots.get(snapshots.size() - 1); }
     }
@@ -32,10 +27,6 @@ public final class SimulationRunner {
     public static Result run(SimSetup setup, IntConsumer progress) {
         return setup.mode == SimSetup.Mode.TOMASULO ? runTomasulo(setup, progress) : runPipeline(setup, progress);
     }
-
-    // =====================================================================================
-    //  Tomasulo
-    // =====================================================================================
 
     private static Result runTomasulo(SimSetup setup, IntConsumer progress) {
         List<Snapshot> list = new ArrayList<>();
@@ -64,7 +55,6 @@ public final class SimulationRunner {
         return new Result(setup.mode, list, error);
     }
 
-    /** Null while the run may continue; otherwise why it was stopped (infinite loop protection). */
     private static String limitReached(int cycle, long recordedRows) {
         if (cycle >= SimSetup.MAX_CYCLES) {
             return "Stopped after " + SimSetup.MAX_CYCLES + " cycles: the program may contain an infinite loop.";
@@ -75,10 +65,6 @@ public final class SimulationRunner {
         return null;
     }
 
-    /**
-     * @param prev the previous cycle's snapshot (null for cycle 0). As in the lecture tables, a register
-     *             written by this cycle's CDB broadcast shows Qi = "0" for this cycle only, then "-" again.
-     */
     private static Snapshot tomasuloSnapshot(TomasuloEngine engine, Snapshot prev) {
         SimulationState s = engine.getState();
         Snapshot snap = new Snapshot();
@@ -131,18 +117,10 @@ public final class SimulationRunner {
         return snap;
     }
 
-    /** True when the register was waiting for the station that writes on the CDB in this cycle and now holds its value. */
     private static boolean justWritten(SimulationState.RegisterView r, String writer, String previousQi) {
         return writer != null && r.producerId() == null && writer.equals(previousQi);
     }
 
-    /**
-     * What a Tomasulo instruction did in a given cycle, computed from its issue / execute /
-     * write-result cycles (no per-cycle storage, so long runs stay small in memory):
-     * IS = issue, ~op = waiting for operands, EXn = n-th execution cycle,
-     * ~cdb = finished and waiting for the bus, WB = result written, BR = branch decision
-     * (release or flush), the cycle after its last EX cycle (a branch has no write-back).
-     */
     private static IntFunction<String> tomasuloCells(int issue, int start, int end, int write, int now,
                                                      boolean flushed, boolean branch, boolean writes) {
         return c -> {
@@ -164,7 +142,6 @@ public final class SimulationRunner {
         };
     }
 
-    /** Color of the execution cells of an instruction, by the unit that executes it. */
     static Color execColor(Opcode op) {
         if (op.isMemory()) return Theme.C_MEM;
         if (op.isBranch()) return Theme.C_BRANCH;
@@ -175,10 +152,6 @@ public final class SimulationRunner {
             default -> Theme.C_DIV;
         };
     }
-
-    // =====================================================================================
-    //  Regular pipeline
-    // =====================================================================================
 
     private static Result runPipeline(SimSetup setup, IntConsumer progress) {
         List<Snapshot> list = new ArrayList<>();
@@ -290,6 +263,5 @@ public final class SimulationRunner {
         };
     }
 
-    /** Register name for display, e.g. 3 -> "R3". */
     static String reg(boolean integer, int n) { return Register.of(integer ? Register.Type.INTEGER : Register.Type.FLOATING, n).toString(); }
 }

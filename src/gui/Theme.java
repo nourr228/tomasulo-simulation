@@ -12,15 +12,9 @@ import javax.swing.UIManager;
 import javax.swing.plaf.ColorUIResource;
 import javax.swing.plaf.FontUIResource;
 
-/**
- * One place for every color and font of the GUI (M6), so the whole application looks consistent.
- * The palette is a dark "slate" theme with an indigo accent; each kind of pipeline activity has
- * its own color, used the same way in the timing diagram, the legends and the tables.
- */
 public final class Theme {
     private Theme() {}
 
-    // ---------- Surfaces ----------
     public static final Color BG = new Color(0x0B1120);
     public static final Color SIDEBAR = new Color(0x0E1528);
     public static final Color CARD = new Color(0x141D30);
@@ -30,12 +24,10 @@ public final class Theme {
     public static final Color BORDER_HI = new Color(0x34436A);
     public static final Color ROW_ALT = new Color(0x172036);
 
-    // ---------- Text ----------
     public static final Color TEXT = new Color(0xE6EAF2);
     public static final Color MUTED = new Color(0x93A0B8);
     public static final Color DIM = new Color(0x5D6A86);
 
-    // ---------- Accents and status ----------
     public static final Color ACCENT = new Color(0x7C83FF);
     public static final Color ACCENT_DARK = new Color(0x5B61E0);
     public static final Color CYAN = new Color(0x22D3EE);
@@ -44,20 +36,18 @@ public final class Theme {
     public static final Color DANGER = new Color(0xF87171);
     public static final Color CHANGED = new Color(0xFBBF24);
 
-    // ---------- Activity colors (timing diagram, legends, badges) ----------
-    public static final Color C_FETCH = new Color(0x60A5FA);    // IF / Issue
-    public static final Color C_DECODE = new Color(0xA78BFA);   // ID
-    public static final Color C_INT = new Color(0xFB923C);      // integer EX
-    public static final Color C_ADD = new Color(0xFACC15);      // FP add / sub
-    public static final Color C_MUL = new Color(0xF472B6);      // FP multiply
-    public static final Color C_DIV = new Color(0xFB7185);      // FP divide
-    public static final Color C_MEM = new Color(0x2DD4BF);      // memory access
-    public static final Color C_WB = new Color(0x34D399);       // write back / CDB
-    public static final Color C_STALL = new Color(0xEF4444);    // stall
-    public static final Color C_FLUSH = new Color(0x64748B);    // flushed
-    public static final Color C_BRANCH = new Color(0xC084FC);   // branch resolution
+    public static final Color C_FETCH = new Color(0x60A5FA);
+    public static final Color C_DECODE = new Color(0xA78BFA);
+    public static final Color C_INT = new Color(0xFB923C);
+    public static final Color C_ADD = new Color(0xFACC15);
+    public static final Color C_MUL = new Color(0xF472B6);
+    public static final Color C_DIV = new Color(0xFB7185);
+    public static final Color C_MEM = new Color(0x2DD4BF);
+    public static final Color C_WB = new Color(0x34D399);
+    public static final Color C_STALL = new Color(0xEF4444);
+    public static final Color C_FLUSH = new Color(0x64748B);
+    public static final Color C_BRANCH = new Color(0xC084FC);
 
-    // ---------- Fonts ----------
     public static final String SANS = pick("Segoe UI", "Inter", "Helvetica Neue", "Arial", "SansSerif");
     public static final String MONO = pick("Cascadia Mono", "Cascadia Code", "JetBrains Mono", "Consolas", "Monospaced");
 
@@ -83,10 +73,8 @@ public final class Theme {
         return names[names.length - 1];
     }
 
-    /** Color with transparency (0-255). */
     public static Color alpha(Color c, int a) { return new Color(c.getRed(), c.getGreen(), c.getBlue(), a); }
 
-    /** Mixes two colors; t = 0 gives a, t = 1 gives b. */
     public static Color mix(Color a, Color b, double t) {
         return new Color((int) (a.getRed() + (b.getRed() - a.getRed()) * t),
                 (int) (a.getGreen() + (b.getGreen() - a.getGreen()) * t),
@@ -100,7 +88,6 @@ public final class Theme {
         g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
     }
 
-    /** Color of a timing-diagram label such as "IF", "A2", "M1", "MEM", "WB", "Stall", "IS", "EX3". */
     public static Color forStage(String label) {
         if (label == null || label.isEmpty()) return DIM;
         String l = label.toUpperCase();
@@ -117,7 +104,6 @@ public final class Theme {
         return ACCENT;
     }
 
-    /** Color for a status word shown as a badge (FREE, BUSY, EXECUTING, COMPLETED, FLUSHED...). */
     public static Color forStatus(String status) {
         if (status == null) return DIM;
         String s = status.toUpperCase();
@@ -134,12 +120,10 @@ public final class Theme {
         return ACCENT;
     }
 
-    /** Applies the dark palette to the standard Swing components (dialogs, tooltips, menus, text fields). */
     public static void install() {
         try {
             UIManager.setLookAndFeel("javax.swing.plaf.metal.MetalLookAndFeel");
         } catch (Exception ignored) {
-            // Metal is always available; ignore just in case.
         }
         UIManager.put("swing.boldMetal", Boolean.FALSE);
         Object[][] colors = {

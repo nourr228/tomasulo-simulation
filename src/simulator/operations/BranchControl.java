@@ -10,7 +10,6 @@ import simulator.memory.MemoryValue;
 import simulator.model.Instruction;
 import simulator.model.Program;
 
-/** Fetch queue, predicted path, and branch recovery state for one engine run. */
 public final class BranchControl {
     public record FetchedInstruction(Instruction instruction, boolean predictedTaken) {
         public FetchedInstruction { Objects.requireNonNull(instruction, "instruction"); }
@@ -31,7 +30,6 @@ public final class BranchControl {
     private final Program program;
     private final BranchPredictor predictor;
     private final List<FetchedInstruction> inFlight = new ArrayList<>();
-    // Actual outcomes stay tentative until safe retirement; identity is dynamic-fetch identity.
     private final Map<FetchedInstruction, Boolean> pendingOutcomes = new IdentityHashMap<>();
     private int nextIndex;
     private int correct;
@@ -45,7 +43,6 @@ public final class BranchControl {
         this.predictor = Objects.requireNonNull(predictor, "predictor");
     }
 
-    /** Fetches along the predicted path and records the exact prediction for later resolution. */
     public FetchedInstruction fetch() {
         if (!program.hasInstructionAt(nextIndex)) return null;
         Instruction instruction = program.get(nextIndex++);
@@ -56,7 +53,6 @@ public final class BranchControl {
         return fetched;
     }
 
-    /** Resolves a branch and returns younger queue entries that the engine must flush. */
     public Resolution resolve(FetchedInstruction fetchedBranch, boolean taken) {
         Objects.requireNonNull(fetchedBranch, "fetchedBranch");
         Instruction branch = fetchedBranch.instruction();
@@ -80,17 +76,12 @@ public final class BranchControl {
         return snapshot(false, List.of());
     }
 
-    /** Evaluates an integer branch and resolves its prediction in one call. */
     public Resolution resolve(FetchedInstruction fetchedBranch, MemoryValue source1, MemoryValue source2) {
         Objects.requireNonNull(fetchedBranch, "fetchedBranch");
         boolean taken = Operations.evaluateBranch(fetchedBranch.instruction(), source1, source2);
         return resolve(fetchedBranch, taken);
     }
 
-    /**
-     * Safely retires a tracked instruction. Branch training and statistics are committed here,
-     * after no older unresolved branch can invalidate this dynamic instruction.
-     */
     public void retire(FetchedInstruction instruction) {
         Objects.requireNonNull(instruction, "instruction");
         int position = identityIndexOf(instruction);

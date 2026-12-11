@@ -6,8 +6,6 @@ import java.util.Map;
 import java.util.EnumMap;
 import java.util.Objects;
 
-/** Shared, immutable inputs. branchStationCount is retained for source compatibility;
- * Tomasulo now uses integerStationCount for the shared integer/branch pool. */
 public record SimulationConfig(int addStationCount, int mulStationCount,
                                int integerStationCount, int branchStationCount,
                                Map<Opcode, Integer> latencies, MemoryConfig memoryConfig,
@@ -28,7 +26,6 @@ public record SimulationConfig(int addStationCount, int mulStationCount,
             if (r.type() != v.registerType()) throw new IllegalArgumentException("Wrong register type: " + r);
             if (r.isZeroRegister() && v.asLong() != 0) throw new IllegalArgumentException("R0 must be zero");
         });
-        // Reject overlapping initial values so initialization is deterministic.
         var addresses = initialMemory.keySet().stream().sorted().toList();
         long end = 0;
         for (int address : addresses) {

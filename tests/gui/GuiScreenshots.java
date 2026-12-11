@@ -9,12 +9,6 @@ import java.util.function.Predicate;
 import javax.imageio.ImageIO;
 import javax.swing.*;
 
-/**
- * GUI smoke test: drives the real setup wizard (selecting the architecture, filling every field,
- * pressing Continue), runs the simulation, steps through cycles and saves a PNG of every screen.
- *
- *   java -cp build gui.GuiScreenshots <output-folder> [tomasulo|pipeline]
- */
 public final class GuiScreenshots {
     private static JFrame frame;
     private static File out;
@@ -43,7 +37,6 @@ public final class GuiScreenshots {
         });
         pause();
         snap(prefix + "-01-architecture");
-        // Pressing Continue without choosing shows the validation message.
         click("Continue");
         snap(prefix + "-02-architecture-error");
         on(() -> {
@@ -56,9 +49,9 @@ public final class GuiScreenshots {
         click("Course example");
         snap(prefix + "-04-program");
         click("Continue");
-        click("Continue");   // empty latencies -> errors
+        click("Continue");
         snap(prefix + "-05-latencies-errors");
-        fillInputs("1", "2", "10", "4", "2", "1");   // ADDI, L.D, MUL.D, ADD.D, S.D, BNE
+        fillInputs("1", "2", "10", "4", "2", "1");
         snap(prefix + "-06-latencies");
         click("Continue");
         if (tomasulo) {
@@ -69,7 +62,6 @@ public final class GuiScreenshots {
         fillInputs("64", "16", "1", "10");
         snap(prefix + "-08-cache");
         click("Continue");
-        // F4 = 2, F6 = 5 (fields 31.. are F0..; R0 is field 0)
         on(() -> {
             List<Component> fields = find(c -> c instanceof Ui.Field && c.getParent() != null
                     && !(c.getParent().getParent() instanceof Ui.Input) && c.isShowing());
@@ -146,7 +138,6 @@ public final class GuiScreenshots {
         pause();
         SwingUtilities.invokeAndWait(() -> {
             Container c = frame.getContentPane();
-            // Paint at the screen's scale so text is measured exactly as on screen.
             double s = frame.getGraphicsConfiguration().getDefaultTransform().getScaleX();
             BufferedImage img = new BufferedImage((int) (c.getWidth() * s), (int) (c.getHeight() * s), BufferedImage.TYPE_INT_RGB);
             Graphics2D g = img.createGraphics();

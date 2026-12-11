@@ -8,7 +8,6 @@ import simulator.memory.MemoryValue;
 import simulator.model.*;
 import simulator.parser.InstructionParser;
 
-/** Console demo; the JavaFX GUI can drive the same engine through SimulationEngine. */
 public final class TomasuloDemo {
     private TomasuloDemo() {}
     public static void main(String[] args) throws Exception {

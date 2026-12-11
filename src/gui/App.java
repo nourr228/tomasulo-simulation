@@ -8,14 +8,6 @@ import java.awt.image.BufferedImage;
 import java.util.List;
 import javax.swing.*;
 
-/**
- * Entry point of the GUI (M6).
- *
- *   javac -d build src/... ; java -cp build gui.App
- *
- * The window shows the setup wizard first; "Start simulation" runs the chosen engine in the
- * background (a loading overlay shows progress), then switches to the simulator screen.
- */
 public final class App {
     private final JFrame frame = new JFrame("Tomasulo Studio — CSEN 702 Microprocessors");
     private final CardLayout cards = new CardLayout();
@@ -54,7 +46,6 @@ public final class App {
         root.revalidate();
     }
 
-    /** Runs the simulation in the background, then opens the simulator screen. */
     public void start(SimSetup setup) {
         overlay.show("Simulating " + setup.sourceName + "…", 0);
         SwingWorker<SimulationRunner.Result, Integer> worker = new SwingWorker<>() {
@@ -106,7 +97,6 @@ public final class App {
         return img;
     }
 
-    /** Semi-transparent overlay with a spinner shown while the simulation runs. */
     private static final class Overlay extends JComponent {
         private String text = "";
         private int cycle;
@@ -114,7 +104,7 @@ public final class App {
         private final Timer spin = new Timer(16, e -> { angle += 7; repaint(); });
 
         Overlay() {
-            addMouseListener(new MouseAdapter() { });   // swallow clicks while visible
+            addMouseListener(new MouseAdapter() { });
         }
 
         void show(String text, int cycle) {

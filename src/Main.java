@@ -22,42 +22,20 @@ import simulator.pipeline.PipelineConfig;
 import simulator.pipeline.RegisterFile;
 import simulator.pipeline.RegularPipeline;
 
-/**
- * Runs the code in instructions.txt on the regular pipeline (M5) and prints the timing table,
- * the register files, the cache and the memory.
- *
- * Starting register values can be written in registers.txt (optional), one per line:
- *     R3 = 396
- *     F4 = 2.5
- *
- * When it starts, it asks in the terminal for the latency of every instruction in the code
- * (and, if the code uses memory, for the total cache size, the cache block size, the cache hit
- * latency and the miss penalty). There are no default latencies: every value comes from what
- * the user types.
- */
 public class Main {
 
-    // ---------- Settings (entered by the user later through the GUI) ----------
     static final String CODE_FILE = "instructions.txt";
     static final String REGISTERS_FILE = "registers.txt";
 
-    // Memory and cache (sizes in bytes)
     static final int MEMORY_SIZE = 1024;
-    // Cache sizes used only when the code has no loads or stores (the cache is never accessed then).
-    // Otherwise the user enters the total cache size and the block size.
     static final int UNUSED_CACHE_SIZE = 64;
     static final int UNUSED_BLOCK_SIZE = 8;
 
-    static final int MAX_CYCLES = 10000;      // stops an infinite loop
+    static final int MAX_CYCLES = 10000;
 
-    // Branch prediction. PREDICT_NOT_TAKEN: every branch is predicted not taken (static).
-    // TWO_BIT_DYNAMIC: 2-bit predictor starting at 11 (the project clarifications).
-    // Either way, the branch outcome is known at the end of ID.
     static final RegularPipeline.BranchPrediction BRANCH_PREDICTION = RegularPipeline.BranchPrediction.TWO_BIT_DYNAMIC;
 
     public static void main(String[] args) {
-        // 1) Read and parse the code. Another code file can be given on the command line:
-        //        java -cp build Main parser-test.txt
         String codeFile = args.length > 0 ? args[0] : CODE_FILE;
         InstructionParser parser = new InstructionParser();
         Program program;
@@ -74,8 +52,6 @@ public class Main {
             return;
         }
 
-        // 2) Ask the user for the latency of each instruction in the code, one question per
-        //    instruction, in the order they appear in the file. Every value must be typed.
         Map<Opcode, Set<String>> used = instructionsUsed(program);
         Scanner input = new Scanner(System.in);
         System.out.println("=== Latencies (EX cycles) for the instructions in " + codeFile + " ===");
@@ -84,14 +60,12 @@ public class Main {
         boolean usesMemory = false;
         for (Map.Entry<Opcode, Set<String>> entry : used.entrySet()) {
             Opcode op = entry.getKey();
-            String name = String.join(" / ", entry.getValue());   // e.g. "DADDI" or "ADDI / DADDI"
+            String name = String.join(" / ", entry.getValue());
             int value = askNumber(input, name, 1);
             config.setLatency(op, value);
             summary.append(' ').append(name).append('=').append(value).append(',');
             usesMemory = usesMemory || op.isLoad() || op.isStore();
         }
-        // The cache only matters if the code reads or writes memory. Without loads and stores
-        // the cache is never used, so its latencies are not asked (and never affect the result).
         int cacheSize = UNUSED_CACHE_SIZE;
         int blockSize = UNUSED_BLOCK_SIZE;
         int hitLatency = 1;
@@ -114,29 +88,24 @@ public class Main {
         System.out.println(program);
         printParserReport(program);
 
-        // 2) Registers: all 0, then the values from registers.txt (if the file exists)
         RegisterFile registers = new RegisterFile();
         if (!loadRegisters(registers)) {
             return;
         }
 
-        // 3) Memory filled with random values 1-10; the cache starts empty
         MemoryConfig memoryConfig = new MemoryConfig(MEMORY_SIZE, cacheSize, blockSize,
                 hitLatency, missPenalty, 1, 1);
         MemorySystem memory = new MemorySystem(memoryConfig);
         fillMemoryWithRandomValues(memory, onlyIntegerLoads(program));
 
-        // 4) Run the pipeline
         RegularPipeline pipeline = new RegularPipeline(program, config, registers, memory, BRANCH_PREDICTION);
         try {
             pipeline.run(MAX_CYCLES);
         } catch (RuntimeException e) {
-            // e.g. an infinite loop or an address outside memory: still show what happened so far
             System.out.println("Simulation stopped: " + e.getMessage());
             System.out.println();
         }
 
-        // 5) Results
         System.out.println("=== Timing table ===");
         System.out.println(pipeline.getTimingTableText());
         System.out.println("Total cycles: " + pipeline.getCycle());
@@ -153,10 +122,6 @@ public class Main {
         printMemory(memory, 0, 64);
     }
 
-    /**
-     * The instructions (opcodes) the code uses, in the order they first appear in the file,
-     * each with the name(s) it was written with (DADDI and ADDI are the same instruction).
-     */
     static Map<Opcode, Set<String>> instructionsUsed(Program program) {
         Map<Opcode, Set<String>> used = new LinkedHashMap<>();
         for (Instruction in : program.getInstructions()) {
@@ -165,11 +130,6 @@ public class Main {
         return used;
     }
 
-    /**
-     * Asks for one whole number in the terminal and keeps asking until a valid one is typed
-     * (there is no default: an empty answer, text, or a number below the minimum is refused).
-     * Stops the program if the input ends before a value is given.
-     */
     static int askNumber(Scanner input, String label, int minimum) {
         while (true) {
             System.out.print(String.format("  %-26s: ", label));
@@ -185,21 +145,16 @@ public class Main {
                     return value;
                 }
             } catch (NumberFormatException e) {
-                // fall through to the message below
             }
             System.out.println("    Please enter a whole number of at least " + minimum + ".");
         }
     }
 
-    /**
-     * Asks for the cache block size and asks again until it fits the cache and the memory
-     * (MemoryConfig checks that the cache size is a whole number of blocks).
-     */
     static int askBlockSize(Scanner input, int cacheSize) {
         while (true) {
             int blockSize = askNumber(input, "Cache block size (bytes)", 1);
             try {
-                new MemoryConfig(MEMORY_SIZE, cacheSize, blockSize, 1, 0, 1, 1);   // only to validate the sizes
+                new MemoryConfig(MEMORY_SIZE, cacheSize, blockSize, 1, 0, 1, 1);
                 return blockSize;
             } catch (IllegalArgumentException e) {
                 System.out.println("    " + e.getMessage() + ". Please enter another block size.");
@@ -207,10 +162,6 @@ public class Main {
         }
     }
 
-    /**
-     * Prints what the parser (M3) understood about every instruction: its type, the unit that
-     * executes it, its registers, its immediate/offset, its memory size and its branch target.
-     */
     static void printParserReport(Program program) {
         System.out.println("=== Parser report (how each instruction was understood) ===");
         String format = "%-3s %-5s %-24s %-7s %-18s %-8s %-5s %-10s %-10s %-11s %s%n";
@@ -268,7 +219,6 @@ public class Main {
         System.out.println();
     }
 
-    /** The functional unit / reservation station type of an instruction (lecture slide 81). */
     static String unitOf(Opcode op) {
         if (op == Opcode.ADD_D || op == Opcode.SUB_D || op == Opcode.ADD_S || op == Opcode.SUB_S) {
             return "FP ADD";
@@ -285,14 +235,13 @@ public class Main {
         if (op.isStore()) {
             return "STORE";
         }
-        return "INT";   // other integer instructions and branches
+        return "INT";
     }
 
-    /** Reads lines like "R3 = 396" or "F4 = 2.5" from registers.txt. Returns false if the file has a mistake. */
     static boolean loadRegisters(RegisterFile registers) {
         Path path = Path.of(REGISTERS_FILE);
         if (!Files.exists(path)) {
-            return true;   // the file is optional
+            return true;
         }
         try {
             List<String> lines = Files.readAllLines(path);
@@ -300,7 +249,7 @@ public class Main {
                 String line = lines.get(i);
                 int comment = line.indexOf('#');
                 if (comment >= 0) {
-                    line = line.substring(0, comment);   // remove comments
+                    line = line.substring(0, comment);
                 }
                 line = line.trim();
                 if (line.isEmpty()) {
@@ -321,13 +270,12 @@ public class Main {
             return true;
         } catch (IOException e) {
             System.out.println("Could not read " + REGISTERS_FILE + ": " + e.getMessage());
-        } catch (IllegalArgumentException e) {   // also catches NumberFormatException
+        } catch (IllegalArgumentException e) {
             System.out.println("The file " + REGISTERS_FILE + " has a mistake: " + e.getMessage());
         }
         return false;
     }
 
-    /** True if the code has loads and all of them are integer loads (LW / LD). */
     static boolean onlyIntegerLoads(Program program) {
         boolean hasLoad = false;
         for (Instruction in : program.getInstructions()) {
@@ -341,10 +289,6 @@ public class Main {
         return hasLoad;
     }
 
-    /**
-     * Puts a random value from 1 to 10 at every 8-byte address.
-     * The values are integers if the code only uses LW / LD, otherwise doubles (for L.D).
-     */
     static void fillMemoryWithRandomValues(MemorySystem memory, boolean integers) {
         Random random = new Random();
         for (int address = 0; address + 8 <= MEMORY_SIZE; address += 8) {
@@ -357,7 +301,6 @@ public class Main {
         }
     }
 
-    /** Prints only the registers that are not zero. */
     static void printRegisters(RegisterFile registers) {
         System.out.println("=== Integer registers (non-zero) ===");
         for (int i = 0; i < 32; i++) {
@@ -374,7 +317,6 @@ public class Main {
         System.out.println();
     }
 
-    /** Prints the blocks in the cache, as bytes (least recently used first). */
     static void printCache(MemorySystem memory) {
         MemoryConfig config = memory.getConfig();
         System.out.println("=== Cache (" + config.cacheSizeBytes() + " bytes: " + config.cacheLineCount()
@@ -388,7 +330,6 @@ public class Main {
         System.out.println();
     }
 
-    /** Prints memory bytes, 8 per row. */
     static void printMemory(MemorySystem memory, int from, int to) {
         System.out.println("=== Memory (bytes " + from + " to " + (to - 1) + ") ===");
         for (int address = from; address < to; address += 8) {

@@ -9,7 +9,6 @@ import simulator.model.Opcode;
 import simulator.model.Program;
 import simulator.parser.InstructionParser;
 
-/** Standalone behavioral tests: no JUnit, Maven, JavaFX, or network dependencies. */
 public final class MemoryModuleTest {
     private static int checks;
     private static int suites;
@@ -59,7 +58,7 @@ public final class MemoryModuleTest {
 
     private static void valueRepresentations() {
         equal(-1, MemoryValue.fromBytes(Opcode.LW, MemoryValue.ofInt(-1).toBytes()).asLong());
-        long large = 0x7fff_ffff_ffff_fff1L; // Too large to preserve by converting through double.
+        long large = 0x7fff_ffff_ffff_fff1L;
         equal(large, MemoryValue.fromBytes(Opcode.LD, MemoryValue.ofLong(large).toBytes()).asLong());
         equal(Long.MIN_VALUE, MemoryValue.fromBytes(Opcode.LD, MemoryValue.ofLong(Long.MIN_VALUE).toBytes()).asLong());
         equal(new byte[] {1, 2, 3, 4}, MemoryValue.ofInt(0x01020304).toBytes());
@@ -88,10 +87,10 @@ public final class MemoryModuleTest {
         equal(0, cache.getStatistics().accesses());
         check(cache.getLines().isEmpty(), "A timing preview does not fill the cache");
         timing(cache.readBytes(0, 4).timing(), 0, 1, 7);
-        timing(cache.readBytes(4, 4).timing(), 1, 0, 2); // Same block, different word.
+        timing(cache.readBytes(4, 4).timing(), 1, 0, 2);
         cache.readBytes(8, 4);
-        cache.readBytes(0, 4); // Block 0 is now more recent than block 1.
-        cache.getLines(); // Displaying cache contents must not alter replacement order.
+        cache.readBytes(0, 4);
+        cache.getLines();
         cache.preview(8, 4);
         cache.readBytes(16, 4);
         check(cache.getLines().stream().noneMatch(line -> line.blockNumber() == 1), "LRU block was evicted");
@@ -111,9 +110,9 @@ public final class MemoryModuleTest {
         timing(cache.writeBytes(4, stored), 0, 1, 4);
         equal(stored, memory.readBytes(4, 4));
         timing(cache.readBytes(4, 4).timing(), 1, 0, 1);
-        equal(new byte[4], cache.readBytes(0, 4).data()); // Other bytes were not overwritten.
-        cache.readBytes(8, 4); // Evict the modified block.
-        equal(stored, cache.readBytes(4, 4).data()); // Write-through preserved its contents.
+        equal(new byte[4], cache.readBytes(0, 4).data());
+        cache.readBytes(8, 4);
+        equal(stored, cache.readBytes(4, 4).data());
         timing(cache.writeBytes(16, new byte[] {9, 8, 7}), 0, 1, 4);
         equal(new byte[] {9, 8, 7}, cache.readBytes(16, 3).data());
         equal(3, cache.getLines().get(0).bytes().size());
@@ -131,9 +130,8 @@ public final class MemoryModuleTest {
         Memory memory = new Memory(32);
         DataCache cache = new DataCache(memory, new MemoryConfig(32, 4, 4, 2, 5, 1, 1));
         byte[] bytes = MemoryValue.ofLong(0x0102030405060708L).toBytes();
-        timing(cache.writeBytes(1, bytes), 0, 3, 7); // Touches blocks 0, 1, 2: one access, one hit latency + one penalty.
+        timing(cache.writeBytes(1, bytes), 0, 3, 7);
         equal(bytes, memory.readBytes(1, 8));
-        // Block 2 is initially resident, but will be evicted while reading blocks 0 and 1.
         timing(cache.preview(1, 8), 0, 3, 7);
         DataCache.ReadResult result = cache.readBytes(1, 8);
         equal(bytes, result.data());
@@ -142,8 +140,7 @@ public final class MemoryModuleTest {
         returned[0] = 0;
         equal(bytes, result.data());
         equal(2, cache.getStatistics().accesses());
-        equal(2, cache.getStatistics().misses());   // one miss per access, not per block
-        // Non-power-of-two blocks are supported because mapping uses division and remainder.
+        equal(2, cache.getStatistics().misses());
         DataCache oddBlocks = new DataCache(memory, new MemoryConfig(32, 6, 3, 1, 0, 1, 1));
         equal(bytes, oddBlocks.readBytes(1, 8).data());
     }
@@ -178,7 +175,7 @@ public final class MemoryModuleTest {
                 MemoryValue.ofFloat(-3.5f), MemoryValue.ofDouble(Math.PI)};
         for (int i = 0; i < stores.length; i++) {
             MemorySystem system = system(1, 2, 1, 1);
-            issue(system, 0, stores[i], 3); // Exercise unaligned accesses too.
+            issue(system, 0, stores[i], 3);
             system.resolveStoreValue(0, values[i]);
             system.authorizeStore(0);
             complete(system, 0);
@@ -199,7 +196,6 @@ public final class MemoryModuleTest {
         check(system.getBuffer(0).state() == MemorySystem.State.READY, "Load waits for the CDB");
         check(!system.issue(1, instruction("LW R2, 0(R0)")), "READY buffer is still occupied");
         check(system.tick().isEmpty(), "Completion event is not repeated");
-        // A full load buffer does not use up the independent store-buffer capacity.
         issue(system, 1, "SW R2, 16(R0)", 0);
         check(!system.issue(2, instruction("SW R2, 0(R0)")), "Full store buffer stalls issue");
         system.releaseLoad(0);
@@ -212,9 +208,9 @@ public final class MemoryModuleTest {
 
     private static void rawHazard() {
         MemorySystem system = system(1, 0, 2, 1);
-        issue(system, 0, "SW R1, 4(R0)", 0); // Store data is not ready yet.
+        issue(system, 0, "SW R1, 4(R0)", 0);
         system.authorizeStore(0);
-        issue(system, 1, "LD R2, 0(R0)", 0); // Overlaps store, despite a different start address.
+        issue(system, 1, "LD R2, 0(R0)", 0);
         issue(system, 2, "LW R3, 16(R0)", 0);
         check(system.getBuffer(1).waitingReason().contains("Address clash"), "Overlapping load stalls");
         MemorySystem.Completion independent = system.tick().get(0);
@@ -233,7 +229,7 @@ public final class MemoryModuleTest {
         issue(system, 1, "LW R2, 0(R0)", 0);
         check(system.getBuffer(1).waitingReason().contains("older address"), "Unknown older store blocks load");
         check(system.tick().isEmpty(), "No guessing around an unknown store address");
-        system.resolveAddress(0, 32); // Once known to be disjoint, no need to wait for its data.
+        system.resolveAddress(0, 32);
         equal(1, system.tick().get(0).sequence());
     }
 
@@ -248,7 +244,6 @@ public final class MemoryModuleTest {
         system.resolveAddress(0, 0);
         MemorySystem.Completion load = system.tick().get(0);
         equal(7, load.value().asLong());
-        // The read is finished even if its register write-back has not won the CDB yet.
         equal(1, system.tick().get(0).sequence());
         equal(7, system.getBuffer(0).loadResult().asLong());
         equal(MemoryValue.ofInt(99).toBytes(), system.getMemoryBytes(0, 4));
@@ -296,7 +291,7 @@ public final class MemoryModuleTest {
         issue(system, 11, "LW R2, 0(R0)", 0);
         MemorySystem.Completion read = complete(system, 11);
         equal(0, read.value().asLong());
-        equal(1, system.flushAfter(10)); // Flush a completed load waiting for write-back.
+        equal(1, system.flushAfter(10));
         check(system.getLoadBuffers().isEmpty(), "Wrong-path result is removed");
         issue(system, 12, "LW R1, 0(R0)", 0);
         issue(system, 14, "SW R1, 8(R0)", 0);
@@ -330,7 +325,7 @@ public final class MemoryModuleTest {
         check(system.getCacheLines().isEmpty(), "Reset clears cached lines");
         equal(new byte[128], system.getMemoryBytes(0, 128));
         system.preload(0, MemoryValue.ofInt(55));
-        issue(system, 0, "LW R1, 0(R0)", 0); // A reset starts a new dynamic-ID epoch.
+        issue(system, 0, "LW R1, 0(R0)", 0);
         equal(55, complete(system, 0).value().asLong());
         rejects(IllegalArgumentException.class, () -> system.getBuffer(99));
     }
@@ -364,8 +359,6 @@ public final class MemoryModuleTest {
     }
 
     private static void randomBufferTrace() {
-        // Interpret in program order to obtain an independent oracle, then resolve operands late
-        // and allow the module to schedule the same requests out of order with finite buffers.
         Random random = new Random(315);
         int count = 60;
         Instruction[] instructions = new Instruction[count];
@@ -378,7 +371,7 @@ public final class MemoryModuleTest {
         for (int i = 0; i < count; i++) {
             boolean store = random.nextBoolean();
             boolean wide = random.nextBoolean();
-            int address = random.nextInt(25); // Many partial overlaps, not only equal addresses.
+            int address = random.nextInt(25);
             String opcode = store ? (wide ? "SD" : "SW") : (wide ? "LD" : "LW");
             instructions[i] = instruction(opcode + " R1, " + address + "(R0)");
             if (store) {
@@ -415,7 +408,7 @@ public final class MemoryModuleTest {
                     dataReady[i] = true;
                 }
                 if (completedAt[i] >= 0 && system.getCycle() >= completedAt[i] + 2) {
-                    system.releaseLoad(i); // Deliberately keep results for simulated CDB contention.
+                    system.releaseLoad(i);
                     completedAt[i] = -1;
                 }
             }

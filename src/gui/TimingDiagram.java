@@ -8,17 +8,6 @@ import java.util.function.IntConsumer;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 
-/**
- * The timing diagram: one row per dynamic instruction, one column per clock cycle.
- *
- * Regular pipeline: IF / ID / EX (A1.., M1.., D1.. for the FP units) / MEM / WB and Stall cells,
- * like the timing sequence tables of Tutorial 2. Tomasulo: Issue, waiting for operands, the
- * execution cycles (colored by unit), waiting for the CDB and the write-result cycle.
- *
- * Only cycles up to the cycle being viewed are drawn, so stepping forward "grows" the diagram.
- * The left column (instructions) and the top row (cycle numbers) stay fixed while scrolling.
- * Hovering a cell explains it; clicking a cycle number jumps to that cycle.
- */
 public final class TimingDiagram extends JPanel {
     private static final int ROW_H = 34;
     private static final int HEAD_H = 38;
@@ -129,7 +118,6 @@ public final class TimingDiagram extends JPanel {
         legend.repaint();
     }
 
-    /** Shows the rows of a snapshot. totalCycles = number of cycles of the whole run (fixed width). */
     public void setData(List<Snapshot.Row> rows, int totalCycles, int current, boolean tomasuloMode) {
         boolean sizeChanged = rows.size() != this.rows.size() || totalCycles != this.totalCycles;
         if (tomasuloMode != tomasulo || legend.getComponentCount() == 0) setLegend(tomasuloMode);
@@ -182,8 +170,6 @@ public final class TimingDiagram extends JPanel {
         });
     }
 
-    // =====================================================================================
-
     private static String describe(String label, boolean tomasulo) {
         if (label.startsWith("EX")) {
             String n = label.substring(2);
@@ -214,7 +200,6 @@ public final class TimingDiagram extends JPanel {
         return Theme.forStage(label);
     }
 
-    /** The scrolling area with the cells. */
     private final class Body extends JComponent implements Scrollable {
         Body() {
             setOpaque(true);
@@ -263,24 +248,20 @@ public final class TimingDiagram extends JPanel {
             int firstRow = Math.max(0, clip.y / ROW_H), lastRow = Math.min(rows.size() - 1, (clip.y + clip.height) / ROW_H);
             int firstCol = Math.max(1, clip.x / cellW + 1), lastCol = Math.min(totalCycles, (clip.x + clip.width) / cellW + 1);
 
-            // Row stripes and hover row
             for (int r = firstRow; r <= lastRow; r++) {
                 if (r % 2 == 1) { g.setColor(Theme.ROW_ALT); g.fillRect(clip.x, r * ROW_H, clip.width, ROW_H); }
                 if (r == hoverRow) { g.setColor(Theme.alpha(Theme.ACCENT, 22)); g.fillRect(clip.x, r * ROW_H, clip.width, ROW_H); }
             }
-            // Not simulated yet: dim the columns after the current cycle
             int futureX = current * cellW;
             if (futureX < clip.x + clip.width) {
                 g.setColor(Theme.alpha(Theme.BG, 110));
                 g.fillRect(Math.max(futureX, clip.x), clip.y, clip.x + clip.width - Math.max(futureX, clip.x), clip.height);
             }
-            // Grid
             for (int c = firstCol; c <= lastCol + 1; c++) {
                 int x = (c - 1) * cellW;
                 g.setColor(c % 5 == 1 ? Theme.alpha(Theme.BORDER_HI, 120) : Theme.alpha(Theme.BORDER, 90));
                 g.fillRect(x, clip.y, 1, clip.height);
             }
-            // Hover column and current cycle column
             if (hoverCol >= 1) { g.setColor(Theme.alpha(Theme.ACCENT, 18)); g.fillRect((hoverCol - 1) * cellW, clip.y, cellW, clip.height); }
             if (current >= 1) {
                 int x = (current - 1) * cellW;
@@ -291,7 +272,6 @@ public final class TimingDiagram extends JPanel {
                 g.fillRect(x + cellW - 1, clip.y, 1, clip.height);
             }
 
-            // Cells
             g.setFont(cellW < 40 ? Theme.sans(Font.BOLD, 9.5f) : Theme.TINY_B);
             FontMetrics fm = g.getFontMetrics();
             for (int r = firstRow; r <= lastRow; r++) {
@@ -371,7 +351,6 @@ public final class TimingDiagram extends JPanel {
         public boolean getScrollableTracksViewportHeight() { return getParent() != null && getParent().getHeight() > getPreferredSize().height; }
     }
 
-    /** Cycle numbers along the top. */
     private final class ColumnHeader extends JComponent {
         ColumnHeader() {
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -425,7 +404,6 @@ public final class TimingDiagram extends JPanel {
         }
     }
 
-    /** Fixed left column: id, instruction, unit / station and status. */
     private final class RowHeader extends JComponent {
         RowHeader() { setToolTipText(""); }
 
