@@ -97,9 +97,9 @@ public final class MemoryModuleTest {
         check(cache.getLines().stream().noneMatch(line -> line.blockNumber() == 1), "LRU block was evicted");
         timing(cache.readBytes(8, 4).timing(), 0, 1, 7);
         equal(6, cache.getStatistics().accesses());
-        equal(2, cache.getStatistics().blockHits());
-        equal(4, cache.getStatistics().blockMisses());
-        check(cache.getStatistics().hitRate() == 2.0 / 6.0, "Block hit rate is correct");
+        equal(2, cache.getStatistics().hits());
+        equal(4, cache.getStatistics().misses());
+        check(cache.getStatistics().hitRate() == 2.0 / 6.0, "Hit rate is per access");
         rejects(UnsupportedOperationException.class, () -> cache.getLines().clear());
         rejects(UnsupportedOperationException.class, () -> cache.getLines().get(0).bytes().set(0, 1));
     }
@@ -131,18 +131,18 @@ public final class MemoryModuleTest {
         Memory memory = new Memory(32);
         DataCache cache = new DataCache(memory, new MemoryConfig(32, 4, 4, 2, 5, 1, 1));
         byte[] bytes = MemoryValue.ofLong(0x0102030405060708L).toBytes();
-        timing(cache.writeBytes(1, bytes), 0, 3, 21); // Touches blocks 0, 1, 2.
+        timing(cache.writeBytes(1, bytes), 0, 3, 7); // Touches blocks 0, 1, 2: one access, one hit latency + one penalty.
         equal(bytes, memory.readBytes(1, 8));
         // Block 2 is initially resident, but will be evicted while reading blocks 0 and 1.
-        timing(cache.preview(1, 8), 0, 3, 21);
+        timing(cache.preview(1, 8), 0, 3, 7);
         DataCache.ReadResult result = cache.readBytes(1, 8);
         equal(bytes, result.data());
-        timing(result.timing(), 0, 3, 21);
+        timing(result.timing(), 0, 3, 7);
         byte[] returned = result.data();
         returned[0] = 0;
         equal(bytes, result.data());
         equal(2, cache.getStatistics().accesses());
-        equal(6, cache.getStatistics().blockMisses());
+        equal(2, cache.getStatistics().misses());   // one miss per access, not per block
         // Non-power-of-two blocks are supported because mapping uses division and remainder.
         DataCache oddBlocks = new DataCache(memory, new MemoryConfig(32, 6, 3, 1, 0, 1, 1));
         equal(bytes, oddBlocks.readBytes(1, 8).data());

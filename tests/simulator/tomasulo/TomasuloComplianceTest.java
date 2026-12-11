@@ -133,7 +133,7 @@ public final class TomasuloComplianceTest {
         if(b.instruction().isStore())check(value(e,16)==77,"Second concurrent store lost");
         if(a.instruction().isLoad())check(e.getRegisterValue(f(2)).asDouble()==4,"First concurrent load value incorrect");
         if(b.instruction().isLoad())check(e.getRegisterValue(r(2)).asLong()==42,"Second concurrent load value incorrect");
-        check(e.getState().cacheStatistics().accesses()==2 && e.getState().cacheStatistics().blockMisses()==2,"Concurrent access statistics incorrect");
+        check(e.getState().cacheStatistics().accesses()==2 && e.getState().cacheStatistics().misses()==2,"Concurrent access statistics incorrect");
     }
     public static void main(String[] args) {
         passed=failed=pending=checks=0;
@@ -160,7 +160,7 @@ public final class TomasuloComplianceTest {
             var e=run("L.D F1,0(R0)\nL.D F2,8(R0)",config(2,Map.of(),Map.of(0,d(4),8,d(2)),Map.of()));
             check(at(e,1).issueCycle()<at(e,0).executionEnd(),"Nonconflicting load issue stalled");
             check(!overlaps(at(e,0),at(e,1)),"Same-block operations overlap");
-            check(e.getState().cacheStatistics().blockMisses()==1 && e.getState().cacheStatistics().blockHits()==1,"Same-block cache timing incorrect");
+            check(e.getState().cacheStatistics().misses()==1 && e.getState().cacheStatistics().hits()==1,"Same-block cache timing incorrect");
         });
         test("Cross-block load reserves both touched blocks against concurrent memory access",()->{
             var e=run("LD R1,12(R0)\nLD R2,24(R0)",config(2,Map.of(),Map.of(12,n(11),24,n(22)),Map.of()));
@@ -209,7 +209,7 @@ public final class TomasuloComplianceTest {
             for(int i=0;i<expected.length;i++)check(ByteBuffer.wrap(e.getMemoryBytes(i*8,8)).getDouble()==expected[i],"Loop result/unchanged tail at "+i);
             check(e.getRegisterValue(r(1)).asLong()==32 && e.getRegisterValue(r(2)).asLong()==32 && e.getRegisterValue(f(2)).asDouble()==17,"Final registers");
             check(e.getState().completedInstructions()==26 && e.getState().branchStatistics().totalBranches()==4 && e.getState().branchStatistics().correctPredictions()==3,"Project loop counts");
-            check(e.getState().cacheStatistics().accesses()==8 && e.getState().cacheStatistics().blockMisses()==2 && e.getState().cacheStatistics().blockHits()==6,"Project loop cache counts");
+            check(e.getState().cacheStatistics().accesses()==8 && e.getState().cacheStatistics().misses()==2 && e.getState().cacheStatistics().hits()==6,"Project loop cache counts");
         });
         test("Wrong-path load and store are each issued but never execute or touch cache",()->{
             for(String wrong:List.of("LD R2,32(R0)","SD R1,32(R0)")){
@@ -243,7 +243,7 @@ public final class TomasuloComplianceTest {
                 var e=run("LD R1,0(R0)\nLD R2,16(R0)",c);
                 check(overlaps(at(e,0),at(e,1)),"Different-block misses did not overlap");
                 check(e.getRegisterValue(r(1)).asLong()==11 && e.getRegisterValue(r(2)).asLong()==22,"Cache replacement corrupted concurrent results");
-                check(e.getState().cacheLines().size()<=1 && e.getState().cacheStatistics().blockMisses()==2,"One-line cache capacity/statistics");
+                check(e.getState().cacheLines().size()<=1 && e.getState().cacheStatistics().misses()==2,"One-line cache capacity/statistics");
             });
             test("Clarification: three ready different-block loads never exceed two active operations",()->{
                 var e=run("LD R1,0(R0)\nLD R2,16(R0)\nLD R3,32(R0)",config(2,Map.of(),Map.of(0,n(11),16,n(22),32,n(33)),Map.of()));

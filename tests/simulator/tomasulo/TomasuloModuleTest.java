@@ -71,7 +71,7 @@ public final class TomasuloModuleTest {
 
         e = run("ADDI R1,R0,#8\nL.D F0,0(R1)\nMUL.D F2,F0,F4\nS.D F2,0(R1)\nL.D F6,0(R1)",config(Map.of(f(4),d(2)),Map.of(8,d(11)),Map.of(),2,2,2,2,2));
         fp(e,0,11); fp(e,2,22); fp(e,6,22); mem(e,8,Opcode.L_D,d(22));
-        check(e.getState().cacheStatistics().blockMisses()==1 && e.getState().cacheStatistics().blockHits()==2,"Cache timing/counts");
+        check(e.getState().cacheStatistics().misses()==1 && e.getState().cacheStatistics().hits()==2,"Cache timing/counts");
         e = run("LD R1,0(R0)\nSD R1,32(R0)\nSW R1,36(R0)\nLW R2,36(R0)\nL.S F0,16(R0)\nADD.S F2,F0,F0\nS.S F2,48(R0)\nL.S F4,48(R0)",config(Map.of(),Map.of(0,n(0x123456789abcdef0L),16,MemoryValue.ofFloat(1.25f)),Map.of(),2,2,2,3,3));
         integer(e,1,0x123456789abcdef0L); integer(e,2,0x9abcdef0); fp(e,4,2.5);
         mem(e,32,Opcode.LD,n(0x123456789abcdef0L)); mem(e,48,Opcode.L_S,MemoryValue.ofFloat(2.5f));

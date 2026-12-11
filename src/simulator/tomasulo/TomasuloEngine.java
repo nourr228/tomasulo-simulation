@@ -20,9 +20,7 @@ public final class TomasuloEngine implements SimulationEngine {
     private Map<Long, PendingMemoryOperands> memoryOperands;
     private DynamicInstruction pendingIssue;
     private BranchCheckpoint checkpoint;
-    /** A branch whose EX ended last cycle; it writes back (1 cycle, no CDB value) in this cycle. */
-    private ReservationStation branchWriting;
-    /** A branch that wrote back last cycle; its outcome is applied (release or flush) at the start of this cycle. */
+    /** A branch whose EX ended last cycle (no write-back); its outcome is applied (release or flush) at the start of this cycle. */
     private ReservationStation pendingResolve;
     private List<String> events;
     /** Stores whose memory access finished; they write their result (and free the buffer) the next cycle. */
@@ -42,7 +40,7 @@ public final class TomasuloEngine implements SimulationEngine {
         memoryOperands = new LinkedHashMap<>();
         storeWrites.clear();
         events = new ArrayList<>();
-        pendingIssue = null; checkpoint = null; branchWriting = null; pendingResolve = null;
+        pendingIssue = null; checkpoint = null; pendingResolve = null;
         addStations(StationType.ADD, "A", config.addStationCount());
         addStations(StationType.MULTIPLY, "M", config.mulStationCount());
         addStations(StationType.INTEGER, "I", config.integerStationCount());
@@ -59,7 +57,7 @@ public final class TomasuloEngine implements SimulationEngine {
     @Override public boolean isFinished() {
         requireInitialized();
         return pendingIssue == null && !program.hasInstructionAt(branches.getNextInstructionIndex())
-                && branches.getInFlight().isEmpty() && checkpoint == null && branchWriting == null && pendingResolve == null && bus.empty() && storeWrites.isEmpty()
+                && branches.getInFlight().isEmpty() && checkpoint == null && pendingResolve == null && bus.empty() && storeWrites.isEmpty()
                 && !memory.hasPendingRequests() && memoryOperands.isEmpty()
                 && stations.stream().allMatch(s -> s.status == StationStatus.FREE);
     }
@@ -71,27 +69,19 @@ public final class TomasuloEngine implements SimulationEngine {
         if (isFinished()) return;
         cycle++;
         events = new ArrayList<>();
-        // Branch timeline: EX ends in cycle X, write-back in X+1 (1 cycle, no CDB value),
-        // decision in X+2 (same rule for release and flush). The decision is applied
-        // before execution, so released instructions can start EX in that very cycle.
+        // Branch timeline: EX ends in cycle X; a branch has no write-back. The decision
+        // (same rule for release and flush) is made in X+1. It is applied before execution,
+        // so released instructions can start EX in that very cycle.
         if (pendingResolve != null) {
             ReservationStation branch = pendingResolve;
             pendingResolve = null;
             resolveBranch(branch);
         }
-        if (branchWriting != null) {
-            ReservationStation branch = branchWriting;
-            branchWriting = null;
-            branch.task.write = cycle;
-            branch.task.status = "WAITING_DECISION";
-            log("Branch write-back: " + branch.name + " #" + branch.task.id);
-            pendingResolve = branch;
-        }
         // Execute before broadcasting: a result written in this cycle cannot start a dependent EX yet.
         List<ReservationStation> resolved = executeStations();
         prepareMemory();
         advanceMemory();
-        if (!resolved.isEmpty()) branchWriting = resolved.get(0);
+        if (!resolved.isEmpty()) pendingResolve = resolved.get(0);
         ReservationStation releasedByWriteBack = writeResult();
         writeStores();
         // Issue last, but do not reuse a station released by this cycle's CDB.
@@ -185,7 +175,7 @@ public final class TomasuloEngine implements SimulationEngine {
             task.end = cycle;
             station.status = StationStatus.COMPLETED;
             if (task.instruction().isBranch()) {
-                task.status = "WAITING_WRITE";
+                task.status = "WAITING_DECISION";   // no write-back: decided next cycle
                 log("Execution finished: " + station.name + " #" + task.id);
                 resolved.add(station);
             } else {

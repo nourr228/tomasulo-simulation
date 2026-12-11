@@ -24,11 +24,13 @@ import simulator.operations.Operations;
  *    can enter a unit every cycle.
  *  - Structural hazards: there is one MEM stage and one WB stage. When two instructions want
  *    the MEM stage in the same cycle, the older one goes first and the younger one stalls.
- *  - WAW hazards: an instruction cannot enter EX while an older instruction that writes the
- *    same register is still in EX (so registers are always written in program order).
+ *  - In-order completion (as in the instructor's practice-assignment solutions): an instruction
+ *    that writes a register cannot enter EX while an older instruction still in EX has a longer EX
+ *    latency or writes the same register (WAW); no instruction enters MEM ahead of an older one still in EX.
+ *    So instructions reach MEM and WB in program order.
  *  - Branches read their operands in ID, execute in the integer unit for their latency and know their
  *    outcome in the last EX cycle (X). The outcome is forwarded: the decision is applied at the start
- *    of X+1 (one cycle earlier than in the Tomasulo engine, which writes it back first). No speculation: instructions
+ *    of X+1 (the same timing as in the Tomasulo engine). No speculation: instructions
  *    after an unresolved branch are fetched and decoded but wait in ID (no EX) until the decision, and
  *    a second branch is not fetched until then. They are predicted either with a 2-bit predictor
  *    (starts at 11 = taken) that follows the lecture's state diagram (slide 78), or always as
@@ -243,8 +245,9 @@ public class RegularPipeline {
             return;
         }
 
-        // EX is finished: try to enter MEM.
-        boolean canEnter = !busy.contains(MEM_STAGE);
+        // EX is finished: try to enter MEM, never ahead of an older instruction still in EX
+        // (keeps completion in order even when an older instruction is held in EX, e.g. a store).
+        boolean canEnter = !busy.contains(MEM_STAGE) && !olderStillInEx(p);
 
         // A store needs the value it writes by the start of MEM (it can be forwarded).
         if (canEnter && p.instruction.isStore() && p.operand2 == null) {
@@ -259,7 +262,7 @@ public class RegularPipeline {
         }
     }
 
-    /** ID: wait for operands (RAW), WAW hazards and a free unit, then enter EX. */
+    /** ID: wait for operands (RAW), the completion order (incl. WAW) and a free unit, then enter EX. */
     private void doIdStage(PipelineInstruction p) {
         Instruction in = p.instruction;
         String firstSlot = exSlot(p.unit, 1);
@@ -285,7 +288,7 @@ public class RegularPipeline {
             }
 
             boolean rawHazard = value1 == null || (needsSource2 && value2 == null);
-            if (rawHazard || hasWawHazard(p)) {
+            if (rawHazard || hasCompletionOrderHazard(p)) {
                 canEnter = false;
             } else {
                 p.operand1 = value1;
@@ -522,8 +525,16 @@ public class RegularPipeline {
         return null;                               // not computed yet
     }
 
-    /** True if an older instruction writing the same register is still in EX (WAW hazard). */
-    private boolean hasWawHazard(PipelineInstruction p) {
+    /**
+     * In-order completion (as in the instructor's practice-assignment solutions): an instruction
+     * stays in ID while an older instruction is still in EX and
+     *  - has a longer EX latency (the younger one would otherwise finish first), or
+     *  - writes the same register (WAW).
+     * Older instructions with the same or a shorter latency started earlier, so they finish first anyway.
+     * Stores and branches write no register: they enter EX normally (as the S.D on lecture slide 85)
+     * and only wait before MEM (see olderStillInEx).
+     */
+    private boolean hasCompletionOrderHazard(PipelineInstruction p) {
         Register destination = p.instruction.getDestination();
         if (destination == null) {
             return false;
@@ -532,8 +543,26 @@ public class RegularPipeline {
             if (older.sequence >= p.sequence) {
                 break;
             }
-            if (destination.equals(older.instruction.getDestination())
-                    && older.stage.equals(PipelineInstruction.EX)) {
+            if (!older.stage.equals(PipelineInstruction.EX)) {
+                continue;
+            }
+            if (older.exLatency > p.exLatency) {
+                return true;
+            }
+            if (destination.equals(older.instruction.getDestination())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** True if an older instruction is still in EX: then this one may not enter MEM before it. */
+    private boolean olderStillInEx(PipelineInstruction p) {
+        for (PipelineInstruction older : inFlight) {
+            if (older.sequence >= p.sequence) {
+                return false;
+            }
+            if (older.stage.equals(PipelineInstruction.EX)) {
                 return true;
             }
         }

@@ -259,7 +259,7 @@ public final class SimulatorView extends JPanel {
                 Snapshot a = snaps.get(i - 1), b = snaps.get(i);
                 int x = 10 + (int) ((double) i / n * w);
                 if (b.mispredictions > a.mispredictions) { g.setColor(Theme.DANGER); g.fillRect(x - 1, y - 11, 2, 6); }
-                if (b.cacheStats.blockMisses() > a.cacheStats.blockMisses()) { g.setColor(Theme.C_MEM); g.fillRect(x - 1, y + 5, 2, 6); }
+                if (b.cacheStats.misses() > a.cacheStats.misses()) { g.setColor(Theme.C_MEM); g.fillRect(x - 1, y + 5, 2, 6); }
             }
             int px = 10 + (int) ((double) index / n * w);
             g.setPaint(new GradientPaint(10, 0, Theme.ACCENT_DARK, Math.max(11, px), 0, Theme.ACCENT));
@@ -504,7 +504,7 @@ public final class SimulatorView extends JPanel {
             stats.add(Ui.stat("total cycles", Integer.toString(s.cycle), Theme.TEXT));
             stats.add(Ui.stat("instructions done", Integer.toString(s.completed), Theme.TEXT));
             stats.add(Ui.stat("CPI", s.completed == 0 ? "-" : String.format("%.2f", s.cpi()), Theme.ACCENT));
-            stats.add(Ui.stat("cache hits / misses", cs.blockHits() + " / " + cs.blockMisses(), Theme.C_MEM));
+            stats.add(Ui.stat("cache hits / misses", cs.hits() + " / " + cs.misses(), Theme.C_MEM));
             stats.add(Ui.stat("hit rate", cs.accesses() == 0 ? "-" : String.format("%.0f%%", cs.hitRate() * 100), Theme.C_MEM));
             stats.add(Ui.stat("mispredictions", Integer.toString(s.mispredictions), s.mispredictions > 0 ? Theme.DANGER : Theme.SUCCESS));
             stats.add(Ui.stat("flushed", Integer.toString(s.flushedInstructions), Theme.MUTED));
@@ -654,8 +654,8 @@ public final class SimulatorView extends JPanel {
         cacheStats.removeAll();
         DataCache.Statistics st = s.cacheStats;
         cacheStats.add(Ui.stat("accesses", Long.toString(st.accesses()), Theme.TEXT));
-        cacheStats.add(Ui.stat("block hits", Long.toString(st.blockHits()), Theme.SUCCESS));
-        cacheStats.add(Ui.stat("block misses", Long.toString(st.blockMisses()), Theme.DANGER));
+        cacheStats.add(Ui.stat("hits", Long.toString(st.hits()), Theme.SUCCESS));
+        cacheStats.add(Ui.stat("misses", Long.toString(st.misses()), Theme.DANGER));
         cacheStats.add(Ui.stat("hit rate", st.accesses() == 0 ? "-" : String.format("%.0f%%", st.hitRate() * 100), Theme.C_MEM));
         cacheStats.revalidate();
     }

@@ -140,8 +140,8 @@ public final class SimulationRunner {
      * What a Tomasulo instruction did in a given cycle, computed from its issue / execute /
      * write-result cycles (no per-cycle storage, so long runs stay small in memory):
      * IS = issue, ~op = waiting for operands, EXn = n-th execution cycle,
-     * ~cdb = finished and waiting for the bus, WB = result written (a branch writes back
-     * without the CDB), BR = branch decision (release or flush), the cycle after its WB.
+     * ~cdb = finished and waiting for the bus, WB = result written, BR = branch decision
+     * (release or flush), the cycle after its last EX cycle (a branch has no write-back).
      */
     private static IntFunction<String> tomasuloCells(int issue, int start, int end, int write, int now,
                                                      boolean flushed, boolean branch, boolean writes) {
@@ -149,7 +149,7 @@ public final class SimulationRunner {
             if (issue <= 0 || c < issue) return null;
             if (c == issue) return "IS";
             if (write > 0 && c == write) return "WB";
-            if (branch && write > 0 && c == write + 1 && c <= now) return "BR";
+            if (branch && end > 0 && c == end + 1 && c <= now && !flushed) return "BR";
             if (start <= 0 || c < start) {
                 int waitUntil = start > 0 ? start - 1 : (flushed ? issue : now);
                 return c <= waitUntil ? "~op" : null;

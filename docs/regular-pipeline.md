@@ -54,8 +54,13 @@ pipeline.getMemory().getMemoryBytes(address, 8);
 - **Structural hazards.** A special hazard-detection unit allows one instruction per cycle in each
   of IF, ID, MEM, and WB, and in each EX cycle of a unit. If two instructions want the same part in
   the same cycle, the **older one wins** and the younger one stalls where it is.
-- **WAW.** An instruction cannot enter EX while an older instruction that writes the same register
-  is still in EX. Registers are therefore always written in program order.
+- **In-order completion (includes WAW).** Following the instructor's practice-assignment solutions,
+  an instruction that writes a register cannot enter EX while an older instruction that is still in
+  EX has a longer EX latency, or writes the same register. Stores and branches (no register) enter
+  EX normally. No instruction enters MEM ahead of an older one still in EX. Instructions therefore
+  reach MEM and WB in program order, and registers are always written in program order.
+  Note: lecture slide 84 shows independent instructions completing out of order; this simulator
+  does not allow that (e.g. an ADD.D after a MUL.D waits in ID until the MUL.D leaves EX).
 - **WAR.** This cannot happen: instructions read their registers in order, and forwarding only
   takes values from older instructions.
 
@@ -76,8 +81,8 @@ constructor. `Main.BRANCH_PREDICTION` selects the mode for a run:
 - The branch reads its registers in ID like any other instruction (with forwarding; it waits in ID
   if one is not ready). It executes in the integer unit for its latency and knows its outcome in its
   **last EX cycle (X)**. The outcome is forwarded, so the decision (bits updated, flush if wrong) is
-  applied at the **start of X+1**. This is one cycle earlier than the Tomasulo engine, which first
-  writes the outcome back in X+1 and decides in X+2. The branch itself then simply continues
+  applied at the **start of X+1**, the same timing as the Tomasulo engine (where a branch has no
+  write-back). The branch itself then simply continues
   through MEM and WB.
 - **No speculation.** Instructions after an unresolved branch are fetched and decoded, but they wait
   in ID and cannot enter EX before the decision (like Tomasulo's issued-but-blocked instructions).

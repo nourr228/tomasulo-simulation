@@ -40,11 +40,13 @@ public final class DataCache {
         }
     }
 
-    /** Accesses count whole load/store requests; hits and misses count individual touched blocks. */
-    public record Statistics(long accesses, long blockHits, long blockMisses) {
+    /**
+     * One hit or miss per load/store request (accesses = hits + misses). A request that spans two
+     * blocks is a hit only when every block it touches is already in the cache.
+     */
+    public record Statistics(long accesses, long hits, long misses) {
         public double hitRate() {
-            long blocks = blockHits + blockMisses;
-            return blocks == 0 ? 0.0 : (double) blockHits / blocks;
+            return accesses == 0 ? 0.0 : (double) hits / accesses;
         }
     }
 
@@ -53,8 +55,8 @@ public final class DataCache {
     // Access order means get() moves a block to the MRU end of the map.
     private final LinkedHashMap<Integer, byte[]> blocks = new LinkedHashMap<>(16, 0.75f, true);
     private long accesses;
-    private long blockHits;
-    private long blockMisses;
+    private long hits;
+    private long misses;
 
     public DataCache(Memory memory, MemoryConfig config) {
         this.memory = Objects.requireNonNull(memory, "memory");
@@ -120,8 +122,9 @@ public final class DataCache {
     }
 
     private AccessTiming timing(int hits, int misses) {
-        // Every block pays the hit latency; a missing block also pays the miss penalty (clarification 3.6).
-        long cycles = ((long) hits + misses) * config.hitLatency() + (long) misses * config.missPenalty();
+        // One access, whatever number of blocks it touches: the hit latency, plus the miss penalty once
+        // if any touched block is missing (clarification 3.6). That miss fills every missing block.
+        long cycles = config.hitLatency() + (misses > 0 ? (long) config.missPenalty() : 0L);
         return new AccessTiming(hits, misses, cycles);
     }
 
@@ -161,12 +164,15 @@ public final class DataCache {
 
     private void recordAccess(AccessTiming timing) {
         accesses++;
-        blockHits += timing.blockHits();
-        blockMisses += timing.blockMisses();
+        if (timing.isHit()) {
+            hits++;
+        } else {
+            misses++;
+        }
     }
 
     public Statistics getStatistics() {
-        return new Statistics(accesses, blockHits, blockMisses);
+        return new Statistics(accesses, hits, misses);
     }
 
     public List<CacheLine> getLines() {
@@ -185,7 +191,7 @@ public final class DataCache {
     public void clear() {
         blocks.clear();
         accesses = 0;
-        blockHits = 0;
-        blockMisses = 0;
+        hits = 0;
+        misses = 0;
     }
 }

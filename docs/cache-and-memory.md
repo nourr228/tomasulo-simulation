@@ -74,8 +74,9 @@ If the engine holds all FP registers as doubles, it should round to float when s
   the write-through transfer; no second memory latency is added.
 - Cache size must be a positive multiple of block size. Block sizes need not be powers of two.
   If memory ends partway through a block, that final line contains only its valid bytes.
-- For each touched block: `cycles = hitLatency + (miss ? missPenalty : 0)`.
-  Times are added when an access spans multiple blocks, even if the cache holds only one line.
+- Each load/store is **one** cache access: `cycles = hitLatency + (miss ? missPenalty : 0)`.
+  An access spanning several blocks is a hit only if every touched block is resident; if any is
+  missing, it pays the hit latency and the miss penalty once, and all missing blocks are filled.
   Hit latency must be at least 1; miss penalty may be 0.
 - One cache port executes one request at a time. Its first cycle is the `tick()` where it starts.
   A latency-1 request issued before tick 1 finishes on tick 1. The next request starts on the
@@ -83,8 +84,9 @@ If the engine holds all FP registers as doubles, it should round to float when s
 - A timing preview does not modify cache contents, LRU order, or counters. During a timed
   request, all bytes/cache changes and counters become visible **at completion**. This keeps an
   unfinished request cancellable. This is an atomic access model, rather than a per-byte bus model.
-- `Statistics.accesses` counts completed requests; `blockHits`/`blockMisses` count touched blocks.
-  A request crossing two blocks can therefore count as one access and two misses.
+- `Statistics.accesses` counts completed requests, and `hits`/`misses` count one outcome per
+  request, so `accesses = hits + misses`. (`AccessTiming.blockHits`/`blockMisses` still give the
+  per-block detail of a single access.)
 
 ## Buffer scheduling and address clashes
 

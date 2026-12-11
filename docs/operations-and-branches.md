@@ -69,13 +69,12 @@ preserves branch training order. Each engine should create its own
 
 ### Branch timing in the Tomasulo engine
 
-A branch whose EX ends in cycle X writes back in cycle X+1. This write-back takes one cycle
-and does not use the CDB, because a branch produces no register value. In cycle X+2 the
-branch decides: on a correct prediction, the younger issued instructions are released and
-can start EX in that same cycle; on a misprediction, they are flushed and fetch is redirected.
-In both cases the predictor is trained and the branch completes in X+2. Until then the younger
-instructions keep issuing but do not execute. The timing diagram shows `WB` in X+1 and `BR`
-in X+2.
+A branch has **no write-back**: it produces no register value and does not use the CDB.
+If its EX ends in cycle X, the branch decides in cycle X+1: on a correct prediction, the
+younger issued instructions are released and can start EX in that same cycle; on a
+misprediction, they are flushed and fetch is redirected. In both cases the predictor is
+trained and the branch completes in X+1. Until then the younger instructions keep issuing
+but do not execute. The timing diagram shows `BR` in X+1 and no `WB`.
 
 Read final totals from `getStatistics()`: safely retired branch count, correct and
 incorrect predictions, accuracy from 0.0 to 1.0, and total flushed fetched

@@ -384,7 +384,7 @@ public class Main {
                     + line.bytes());
         }
         DataCache.Statistics stats = memory.getCacheStatistics();
-        System.out.println("Hits: " + stats.blockHits() + ", misses: " + stats.blockMisses());
+        System.out.println("Hits: " + stats.hits() + ", misses: " + stats.misses());
         System.out.println();
     }
 

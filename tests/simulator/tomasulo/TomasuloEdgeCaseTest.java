@@ -77,11 +77,12 @@ public final class TomasuloEdgeCaseTest {
             if(i.executionEnd()>0)check(i.executionEnd()>=i.executionStart() && i.executionEnd()<=cycle,"Execution end order");
             if(i.executionEnd()>0 && !i.instruction().isMemory())
                 check(i.executionEnd()-i.executionStart()+1==c.latency(i.instruction().getOpcode()),"Configured arithmetic/branch execution latency violated");
-            // Stores and branches write back the cycle after their EX ends, without using the CDB;
-            // a branch then decides (completes) one cycle after its write-back.
+            // Stores write back the cycle after their EX ends, without using the CDB.
+            // A branch has no write-back: it decides (completes) one cycle after its EX ends.
             boolean noCdb=i.instruction().isStore() || i.instruction().isBranch();
-            if(noCdb)check(i.writeResultCycle()<0 || (i.executionEnd()>0 && i.writeResultCycle()==i.executionEnd()+1),"Store/branch write-back timing");
-            if(i.instruction().isBranch() && i.status().equals("COMPLETED"))check(i.completionCycle()==i.writeResultCycle()+1,"Branch decision must follow its write-back by one cycle");
+            if(i.instruction().isStore())check(i.writeResultCycle()<0 || (i.executionEnd()>0 && i.writeResultCycle()==i.executionEnd()+1),"Store write-back timing");
+            if(i.instruction().isBranch())check(i.writeResultCycle()<0,"A branch must not write back");
+            if(i.instruction().isBranch() && i.status().equals("COMPLETED"))check(i.completionCycle()==i.executionEnd()+1,"Branch decision must follow its EX by one cycle");
             if(i.writeResultCycle()>0 && !noCdb){check(writes.add(i.writeResultCycle()),"Multiple CDB writes");check(i.writeResultCycle()>i.executionEnd() && i.writeResultCycle()<=cycle,"Writeback timing");}
             if(i.status().equals("FLUSHED"))check(i.executionStart()<0 && i.writeResultCycle()<0 && !active.containsKey(i.id()),"Wrong path executed or leaked");
             if(i.status().equals("COMPLETED"))check(!active.containsKey(i.id()) && i.completionCycle()<=cycle,"Completed instruction still active");
@@ -92,7 +93,7 @@ public final class TomasuloEdgeCaseTest {
         if(oldestReady!=null)check(s.broadcast()!=null && s.broadcast().id()==oldestReady.id(),"Oldest eligible CDB result not selected");
         check(s.branchCounters().values().stream().allMatch(x->x>=0 && x<=3),"Predictor counter out of range");
         var bs=s.branchStatistics();check(bs.correctPredictions()+bs.incorrectPredictions()==bs.totalBranches(),"Branch counters inconsistent");
-        var cs=s.cacheStatistics();check(cs.accesses()>=0 && cs.blockHits()>=0 && cs.blockMisses()>=0,"Negative cache count");
+        var cs=s.cacheStatistics();check(cs.accesses()>=0 && cs.hits()>=0 && cs.misses()>=0,"Negative cache count");
         var blocks=new HashSet<Integer>();
         for(var line:s.cacheLines()) {
             check(blocks.add(line.blockNumber()),"Duplicate cached block");
@@ -183,7 +184,7 @@ public final class TomasuloEdgeCaseTest {
         test("integer overflow, negative immediates, R0, R31",()->compare("ADDI R1,R1,#1\nSUBI R2,R2,#1\nADDI R0,R1,#7\nADDI R31,R0,#-5\nSUBI R31,R31,#-9\nLD R0,0(R0)",cfg(2,2,16,2,1,0,Map.of(r(1),n(Long.MAX_VALUE),r(2),n(Long.MIN_VALUE)),Map.of(0,n(99)),Map.of())));
         test("IEEE floating point, mixed precision, signed zero and divide by zero",()->compare("DIV.D F3,F1,F0\nDIV.S F4,F0,F0\nMUL.D F5,F2,F1\nADD.S F6,F7,F1\nSUB.D F31,F6,F1\nS.S F5,0(R0)\nL.S F8,0(R0)\nS.D F3,8(R0)\nL.D F9,8(R0)",cfg(3,3,16,2,1,3,Map.of(f(1),d(1),f(2),d(-0.0),f(7),d(16777216)),Map.of(),Map.of())));
         test("unaligned cross-block accesses, negative offset, last byte, overlapping stores",()->compare("ADDI R1,R0,#16\nLD R2,-13(R1)\nSD R2,7(R0)\nSW R2,10(R0)\nLW R3,10(R0)\nLD R4,7(R0)\nSD R4,248(R0)\nLD R31,248(R0)",cfg(3,3,4,2,2,5,Map.of(),Map.of(0,n(0x123456789abcdef0L),8,n(0xfedcba9876543210L)),Map.of())));
-        test("cache eviction and zero miss penalty",()->{var c=cfg(1,1,8,1,1,0,Map.of(),Map.of(0,n(3),8,n(5)),Map.of());var e=execute(parse("LD R1,0(R0)\nLD R2,8(R0)\nLD R3,0(R0)\nLD R4,0(R0)"),c);var s=e.getState().cacheStatistics();check(s.accesses()==4&&s.blockHits()==1&&s.blockMisses()==3,"Eviction statistics");});
+        test("cache eviction and zero miss penalty",()->{var c=cfg(1,1,8,1,1,0,Map.of(),Map.of(0,n(3),8,n(5)),Map.of());var e=execute(parse("LD R1,0(R0)\nLD R2,8(R0)\nLD R3,0(R0)\nLD R4,0(R0)"),c);var s=e.getState().cacheStatistics();check(s.accesses()==4&&s.hits()==1&&s.misses()==3,"Eviction statistics");});
         test("invalid actual addresses rejected",()->{for(String p:List.of("LD R1,-1(R0)","LD R1,249(R0)","LD R1,1(R2)"))rejects(()->execute(parse(p),cfg(1,1,16,1,1,2,Map.of(r(2),n(Long.MAX_VALUE)),Map.of(),Map.of())));});
         test("all branch opcodes and outcomes; adjacent branches; end label",()->compare("ADDI R1,R0,#1\nBEQ R1,R0,A\nBNE R1,R0,A\nADDI R3,R0,#99\nA: BEQZ R1,B\nBNEZ R1,B\nADDI R3,R0,#88\nB: BEQ R0,R0,C\nADDI R3,R0,#77\nC: BNE R0,R0,END\nBNEZ R0,END\nBEQZ R0,END\nADDI R3,R0,#66\nEND:",cfg(4,4,16,2,1,4,Map.of(),Map.of(),Map.of(Opcode.BEQ,5,Opcode.BNE,4,Opcode.BEQZ,3,Opcode.BNEZ,6))));
         test("nested loops and predictor saturation",()->compare("ADDI R1,R0,#3\nOUTER: ADDI R2,R0,#5\nINNER: ADDI R3,R3,#1\nSUBI R2,R2,#1\nBNEZ R2,INNER\nSUBI R1,R1,#1\nBNEZ R1,OUTER",cfg(2,2,16,2,1,3,Map.of(),Map.of(),Map.of(Opcode.BNEZ,5))));
