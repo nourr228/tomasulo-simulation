@@ -26,11 +26,15 @@ import simulator.operations.Operations;
  *    the MEM stage in the same cycle, the older one goes first and the younger one stalls.
  *  - WAW hazards: an instruction cannot enter EX while an older instruction that writes the
  *    same register is still in EX (so registers are always written in program order).
- *  - Branches compare in ID (cycle X), write back their outcome in X+1 (1 cycle) and the decision
- *    is applied in X+2 (like the Tomasulo engine). They are predicted either with a 2-bit predictor
+ *  - Branches work exactly like in the Tomasulo engine: they read their operands in ID, execute in the
+ *    integer unit for their latency and know their outcome in the last EX cycle (X). They write it back
+ *    in X+1 (1 cycle) and the decision is applied at the start of X+2. No speculation: instructions
+ *    after an unresolved branch are fetched and decoded but wait in ID (no EX) until the decision, and
+ *    a second branch is not fetched until then. They are predicted either with a 2-bit predictor
  *    (starts at 11 = taken) that follows the lecture's state diagram (slide 78), or always as
  *    "not taken" (see BranchPrediction).
- *    A wrong prediction flushes the three wrongly fetched instructions (3 cycle penalty).
+ *    A wrong prediction flushes the waiting wrong-path instructions (in IF and ID); the correct
+ *    instruction is fetched in the decision cycle.
  *  - Every instruction type has its own EX latency, entered by the user (PipelineConfig).
  *  - Loads/stores use the data cache from M2 (MemorySystem). EX is the 1-cycle address calculation;
  *    MEM lasts (entered latency - 1) + hit latency (+ miss penalty on a miss), as in Tomasulo.
@@ -64,7 +68,7 @@ public class RegularPipeline {
     private long nextSequence = 0;
     private boolean finished = false;
 
-    /** How branches are predicted when they are fetched. Either way, the outcome is computed in ID, written back the next cycle and applied the cycle after. */
+    /** How branches are predicted when they are fetched. Either way, the outcome is computed in the last EX cycle, written back the next cycle and applied the cycle after. */
     public enum BranchPrediction {
         /** Dynamic 2-bit predictor, starting at 11, following the lecture's state diagram (project clarifications). */
         TWO_BIT_DYNAMIC,
@@ -77,11 +81,13 @@ public class RegularPipeline {
     // 2-bit branch predictor: 0 = 00, 1 = 01 (not taken), 2 = 10, 3 = 11 (taken). Starts at 11.
     // Only used in TWO_BIT_DYNAMIC mode.
     private int predictionBits = 3;
-    /** Branch that compared its registers in ID during this cycle. */
+    /** The fetched branch whose decision is not applied yet. Younger instructions cannot enter EX meanwhile. */
+    private PipelineInstruction unresolvedBranch = null;
+    /** Branch whose last EX cycle (outcome computed) is this cycle. */
     private PipelineInstruction branchToResolve = null;
-    /** Branch that compared in ID last cycle; it writes back its outcome (1 cycle) in this cycle. */
+    /** Branch whose EX ended last cycle; it writes back its outcome (1 cycle) in this cycle. */
     private PipelineInstruction branchWriting = null;
-    /** Branch that wrote back last cycle; its outcome is applied (predictor update, flush) at the end of this cycle. */
+    /** Branch that wrote back last cycle; its decision is applied at the start of this cycle. */
     private PipelineInstruction pendingBranch = null;
 
     // Statistics
@@ -136,6 +142,22 @@ public class RegularPipeline {
         busy.clear();
         branchToResolve = null;
 
+        // Same rule as Tomasulo: the branch computes its outcome in its last EX cycle (X), writes it
+        // back in X+1 (1 cycle) and decides at the START of X+2, before the stages move. On a correct
+        // prediction the waiting instructions can enter EX in X+2; on a wrong one they are flushed and
+        // the correct instruction is fetched in X+2.
+        if (pendingBranch != null) {
+            PipelineInstruction decided = pendingBranch;
+            pendingBranch = null;
+            unresolvedBranch = null;
+            applyBranchResolution(decided);
+        }
+        if (branchWriting != null) {
+            pendingBranch = branchWriting;
+            branchWriting = null;
+            pendingBranch.setNote("branch write-back in cycle " + cycle);
+        }
+
         // Move the instructions forward, starting from the END of the pipeline.
         // This way a stage is freed before the instruction behind it tries to enter it.
         // Inside each stage the oldest instruction goes first (it has priority).
@@ -163,25 +185,8 @@ public class RegularPipeline {
 
         fetch();
 
-        // Same rule as Tomasulo: the branch compares in ID (cycle X), writes back its outcome in X+1
-        // (1 cycle) and the decision is applied in X+2. The wrong-path instructions fetched in X, X+1
-        // and X+2 are flushed; fetch restarts from the right address in X+3.
-        PipelineInstruction decided = pendingBranch;
-        pendingBranch = branchWriting;
+        // A branch whose EX ended in this cycle writes back next cycle.
         branchWriting = branchToResolve;
-        if (pendingBranch != null) {
-            pendingBranch.setNote("branch write-back");
-        }
-        if (decided != null) {
-            applyBranchResolution(decided);
-            // A younger branch on the wrong path never resolves.
-            if (pendingBranch != null && pendingBranch.stage.equals(PipelineInstruction.FLUSHED)) {
-                pendingBranch = null;
-            }
-            if (branchWriting != null && branchWriting.stage.equals(PipelineInstruction.FLUSHED)) {
-                branchWriting = null;
-            }
-        }
 
         // The data cache works for one cycle.
         tickMemory();
@@ -199,7 +204,8 @@ public class RegularPipeline {
         inFlight.clear();
         inFlight.addAll(stillInFlight);
 
-        if (inFlight.isEmpty() && branchWriting == null && pendingBranch == null && !program.hasInstructionAt(pc)) {
+        if (inFlight.isEmpty() && unresolvedBranch == null && branchWriting == null && pendingBranch == null
+                && !program.hasInstructionAt(pc)) {
             finished = true;
         }
     }
@@ -266,13 +272,20 @@ public class RegularPipeline {
         String firstSlot = exSlot(p.unit, 1);
         boolean canEnter = !busy.contains(firstSlot);
 
-        // A branch already read its operands and was resolved when it entered ID.
-        if (canEnter && !in.isBranch()) {
-            // Read the registers needed in EX (store data is read later, in MEM).
+        // No speculation (same as Tomasulo): an instruction after an unresolved branch is fetched and
+        // decoded, but it cannot enter EX until the branch's decision.
+        if (unresolvedBranch != null && p.sequence > unresolvedBranch.sequence) {
+            canEnter = false;
+        }
+
+        if (canEnter) {
+            // Read the registers needed in EX (store data may also be taken later, up to MEM).
             MemoryValue value1 = readOperand(p, in.getSource1());
-            // FP arithmetic and integer instructions with two registers (DADD, AND, ...) need a second register.
+            // FP arithmetic, integer instructions with two registers (DADD, AND, ...) and BEQ/BNE need a
+            // second register (BEQZ/BNEZ have only one).
             boolean needsSource2 = in.getOpcode().isFpArithmetic()
-                    || in.getFormat() == Opcode.Format.INTEGER_REGISTER;
+                    || in.getFormat() == Opcode.Format.INTEGER_REGISTER
+                    || (in.isBranch() && in.getSource2() != null);
             MemoryValue value2 = null;
             if (needsSource2) {
                 value2 = readOperand(p, in.getSource2());
@@ -302,46 +315,33 @@ public class RegularPipeline {
         }
     }
 
-    /** IF: go to ID when ID is free. A branch also needs its operands, because it is resolved in ID. */
+    /** IF: go to ID when ID is free. */
     private void doIfStage(PipelineInstruction p) {
         boolean canEnter = !busy.contains(ID_STAGE);
-
-        if (canEnter && p.instruction.isBranch()) {
-            MemoryValue value1 = readOperand(p, p.instruction.getSource1());
-            MemoryValue value2 = null;
-            if (p.instruction.getSource2() != null) {      // BEQZ / BNEZ have only one source
-                value2 = readOperand(p, p.instruction.getSource2());
-            }
-            boolean ready = value1 != null && (p.instruction.getSource2() == null || value2 != null);
-            if (ready) {
-                p.operand1 = value1;
-                p.operand2 = value2;
-            } else {
-                canEnter = false;
-            }
-        }
 
         if (canEnter) {
             p.stage = PipelineInstruction.ID;
             busy.add(ID_STAGE);
             p.mark(cycle, "ID");
-            if (p.instruction.isBranch()) {
-                // Compare the registers now; the outcome is applied at the end of this cycle.
-                p.actualTaken = Operations.evaluateBranch(p.instruction, p.operand1, p.operand2);
-                branchToResolve = p;
-            }
         } else {
             busy.add(IF_STAGE);
             p.mark(cycle, PipelineInstruction.STALL);
         }
     }
 
-    /** Fetches the next instruction if the IF stage is free. Branches follow the predictor. */
+    /**
+     * Fetches the next instruction if the IF stage is free. Branches follow the predictor.
+     * As in Tomasulo, a second branch is not fetched while one is unresolved, so each branch is
+     * predicted with bits already trained by the branch before it.
+     */
     private void fetch() {
         if (busy.contains(IF_STAGE) || !program.hasInstructionAt(pc)) {
             return;
         }
         Instruction in = program.get(pc);
+        if (in.isBranch() && unresolvedBranch != null) {
+            return;
+        }
         // Loads/stores: EX is the 1-cycle address calculation; their entered latency is used in MEM.
         int exCycles = in.isMemory() ? Math.min(1, latencyOf(in)) : latencyOf(in);
         PipelineInstruction p = new PipelineInstruction(nextSequence, in, unitOf(in), exCycles);
@@ -352,6 +352,7 @@ public class RegularPipeline {
         rows.add(p);
 
         if (in.isBranch()) {
+            unresolvedBranch = p;
             // 2-bit: 10 or 11 means "taken". Static predict-not-taken: never taken.
             p.predictedTaken = branchPrediction == BranchPrediction.TWO_BIT_DYNAMIC && predictionBits >= 2;
             if (p.predictedTaken) {
@@ -379,9 +380,15 @@ public class RegularPipeline {
         }
     }
 
-    /** Called in the last EX cycle: ALU and FP instructions compute their result here. */
+    /** Called in the last EX cycle: ALU and FP instructions compute their result, branches their outcome. */
     private void finishExecution(PipelineInstruction p) {
         Opcode op = p.instruction.getOpcode();
+        if (op.isBranch()) {
+            // Outcome known at the end of EX (cycle X): write-back in X+1, decision at the start of X+2.
+            p.actualTaken = Operations.evaluateBranch(p.instruction, p.operand1, p.operand2);
+            branchToResolve = p;
+            return;
+        }
         if (op.isFpArithmetic() || op.isIntegerArithmetic()) {
             p.result = Operations.execute(p.instruction, p.operand1, p.operand2);
             p.resultReadyCycle = cycle;   // can be forwarded from the next cycle
@@ -451,7 +458,7 @@ public class RegularPipeline {
             return;
         }
 
-        // Misprediction: remove every younger instruction (fetched in the branch's ID, write-back and decision cycles).
+        // Misprediction: remove every younger instruction (they are still in IF or ID: none entered EX).
         mispredictions++;
         branch.setNote("mispredicted, actually " + takenText(branch.actualTaken));
         List<PipelineInstruction> keep = new ArrayList<>();
@@ -467,7 +474,7 @@ public class RegularPipeline {
         inFlight.addAll(keep);
         memory.flushAfter(branch.sequence);   // nothing younger is in memory, but keep M2 in sync
 
-        // Fetch from the correct address in the next cycle.
+        // Fetch from the correct address in this (decision) cycle.
         if (branch.actualTaken) {
             pc = branch.instruction.getBranchTarget();
         } else {

@@ -65,20 +65,23 @@ There are two prediction modes (`RegularPipeline.BranchPrediction`), chosen with
 constructor. `Main.BRANCH_PREDICTION` selects the mode for a run:
 
 - `PREDICT_NOT_TAKEN`: every branch is predicted not taken, so fetch always continues with the next
-  instruction. The outcome is computed in ID, written back the next cycle and applied the cycle after.
-  A taken branch flushes the three instructions fetched in those three cycles, and the target is fetched
-  after that (3 cycle penalty). A not-taken
-  branch costs nothing. The 2-bit bits are not used.
+  instruction. A taken branch flushes the wrong-path instructions waiting in IF and ID, and the
+  target is fetched in the decision cycle. The 2-bit bits are not used.
 - `TWO_BIT_DYNAMIC` (the default of the 4-argument constructor): the 2-bit predictor described below.
 
 - There is one set of 2-bit prediction bits, which starts at `11`, as stated in the clarifications.
   It predicts taken in states `10` and `11`.
 - The prediction is made when the branch is fetched (IF). If the prediction is taken, the next fetch
   comes from the branch target.
-- The branch compares its registers in ID, using forwarding. If an operand is not ready, the branch
-  waits in IF, as in Practice Assignment 2 (C). The outcome is computed in ID (cycle X), the branch writes it back
-  in X+1 (1 cycle), and the decision (bits updated, flush if wrong) is applied in X+2, the same rule as
-  the Tomasulo engine. The write-back cycle is shown with the note "branch write-back".
+- **Same rule as the Tomasulo engine.** The branch reads its registers in ID like any other
+  instruction (with forwarding; it waits in ID if one is not ready). It executes in the integer unit
+  for its latency and knows its outcome in its **last EX cycle (X)**. It writes the outcome back in
+  X+1 (1 cycle), and the decision (bits updated, flush if wrong) is applied at the **start of X+2**.
+  The branch itself then simply continues through MEM and WB.
+- **No speculation.** Instructions after an unresolved branch are fetched and decoded, but they wait
+  in ID and cannot enter EX before the decision (like Tomasulo's issued-but-blocked instructions).
+  A second branch is not fetched until the first one is decided, so each prediction uses bits already
+  trained by the previous branch.
 - The bits are then updated using the lecture's 2-bit state diagram (slide 78). It is not a plain
   counter:
 
@@ -88,11 +91,9 @@ constructor. `Main.BRANCH_PREDICTION` selects the mode for a run:
   | `10` (predict taken) | `11` | `00` |
   | `01` (predict not taken) | `11` | `00` |
   | `00` (predict not taken) | `01` | `00` |
-- A branch with a latency above 1 is still resolved in ID; its latency only sets how long it uses the
-  integer unit in EX.
-- **Wrong prediction:** the instructions fetched in the branch's ID, write-back and decision cycles
-  are flushed (shown in the table with the note "flushed"). The correct instruction is fetched in the
-  cycle after the decision, so the penalty is 3 cycles. A correct prediction costs nothing.
+- **Correct prediction:** the waiting instructions are released and can enter EX in the decision cycle.
+- **Wrong prediction:** the waiting wrong-path instructions (in IF and ID) are flushed (shown in the
+  table with the note "flushed"), and the correct instruction is fetched in the decision cycle.
 
 Note: the transitions come from M4's `BranchPredictor.next`, so Tomasulo and the pipeline use the
 same state diagram. The pipeline keeps its own copy of the bits (one per run).

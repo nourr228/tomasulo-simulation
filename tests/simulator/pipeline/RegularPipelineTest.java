@@ -122,8 +122,8 @@ public class RegularPipelineTest {
         equal(5L, p.getRegisters().getInt(2));
         equal(1, p.getMispredictions());
         equal("10", p.getPredictionBits());
-        row(p, 1, 2, "IF Stall ID EX MEM WB");   // waits for R1 (forwarded after ADDI's EX)
-        row(p, 2, 7, "IF ID EX MEM WB");     // branch computed in ID (cycle 4), write-back in 5, decided in 6, correct fetch in 7
+        row(p, 1, 2, "IF ID EX MEM WB");     // R1 forwarded from ADDI's EX (cycle 3) into the branch's EX (cycle 4)
+        row(p, 2, 6, "IF ID EX MEM WB");     // outcome in EX (4), write-back in 5, decision at the start of 6: correct fetch in 6
     }
 
     /** The loop from the project description: 4 iterations, last branch mispredicted. */
@@ -197,7 +197,7 @@ public class RegularPipelineTest {
         row(p, 2, 3, "IF Stall ID EX MEM WB");
         row(p, 3, 5, "IF ID EX MEM WB");
         row(p, 4, 6, "IF ID EX MEM WB");
-        row(p, 5, 7, "IF Stall ID EX MEM WB");     // BNEZ waits for R4 from DSUB's EX
+        row(p, 5, 7, "IF ID EX MEM WB");           // BNEZ gets R4 forwarded from DSUB's EX into its own EX
         equal(396L, registers.getInt(2));
         equal(0L, registers.getInt(4));
         equal(6 * 99, p.getCompletedCount());
@@ -347,15 +347,13 @@ public class RegularPipelineTest {
                 END: ADDI R3, R0, #6
                 """);
         equal(RegularPipeline.BranchPrediction.PREDICT_NOT_TAKEN, taken.getBranchPrediction());
-        // Waits in IF for R1; outcome computed in ID (cycle 4), branch write-back in cycle 5, decided in cycle 6.
-        row(taken, 1, 2, "IF Stall ID EX MEM WB");
-        row(taken, 2, 4, "IF ID EX");                // fetched during the branch's ID ...
+        // R1 forwarded into the branch's EX; outcome in EX (cycle 4), write-back in 5, decision at the start of 6.
+        row(taken, 1, 2, "IF ID EX MEM WB");
+        row(taken, 2, 3, "IF ID Stall");             // wrong path: waits in ID (no EX before the decision) ...
         check(taken.getRows().get(2).isFlushed(), "fall-through instruction is flushed");
-        row(taken, 3, 5, "IF ID");                   // ... during its write-back ...
+        row(taken, 3, 4, "IF Stall");                // ... and the next one waits in IF; both are flushed
         check(taken.getRows().get(3).isFlushed(), "second wrong-path instruction is flushed");
-        row(taken, 4, 6, "IF");                      // ... and during the decision: all three are flushed
-        check(taken.getRows().get(4).isFlushed(), "third wrong-path instruction is flushed");
-        row(taken, 5, 7, "IF ID EX MEM WB");         // the target is fetched after the decision (cycle 7)
+        row(taken, 4, 6, "IF ID EX MEM WB");         // the target is fetched in the decision cycle (6)
         equal(1, taken.getMispredictions());
         equal(0L, taken.getRegisters().getInt(2));
         equal(0L, taken.getRegisters().getInt(4));
@@ -368,7 +366,8 @@ public class RegularPipelineTest {
                 ADDI R2, R0, #5
                 END: ADDI R3, R0, #6
                 """);
-        row(notTaken, 2, 4, "IF ID EX MEM WB");      // predicted correctly: no flush, no penalty
+        // Predicted correctly: no flush; the next instruction waits in ID and enters EX in the decision cycle (6).
+        row(notTaken, 2, 3, "IF ID Stall EX MEM WB");
         equal(0, notTaken.getMispredictions());
         equal(4, notTaken.getRows().size());
         equal(5L, notTaken.getRegisters().getInt(2));
@@ -434,8 +433,9 @@ public class RegularPipelineTest {
                 ADDI R1, R0, #1
                 END: ADDI R2, R0, #2
                 """, config, 1, 0);
-        row(b, 0, 1, "IF ID EX1 EX2 EX3 MEM WB");   // still resolved in ID; 3 cycles in the integer unit
-        row(b, 1, 2, "IF ID EX MEM WB");            // predicted taken: the target is fetched next cycle
+        row(b, 0, 1, "IF ID EX1 EX2 EX3 MEM WB");   // outcome in its last EX cycle (5), write-back 6, decision 7
+        // Predicted taken: the target is fetched next cycle but waits in ID until the decision (no speculation).
+        row(b, 1, 2, "IF ID Stall Stall Stall EX MEM WB");
         equal(0L, b.getRegisters().getInt(1));
         equal(2L, b.getRegisters().getInt(2));
     }

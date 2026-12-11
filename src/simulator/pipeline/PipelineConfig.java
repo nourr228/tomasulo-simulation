@@ -19,8 +19,8 @@ import simulator.model.Opcode;
  *   - branchLatency : BEQ, BNE, BEQZ, BNEZ
  *
  * Loads and stores then spend the cache time in MEM (hit latency, plus the miss penalty on a miss).
- * A branch is still resolved in ID (lecture), so its latency only sets how long it uses the
- * integer unit in EX.
+ * A branch executes in the integer unit for its latency and knows its outcome in its last EX cycle
+ * (same as Tomasulo).
  *
  * A latency can also be set for ONE instruction (opcode) with setLatency, e.g. ADD.D = 2 and
  * SUB.D = 3. That value wins over the group value above; opcodes without one use the group value.
