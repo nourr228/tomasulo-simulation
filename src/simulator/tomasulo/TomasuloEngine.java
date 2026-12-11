@@ -20,6 +20,8 @@ public final class TomasuloEngine implements SimulationEngine {
     private Map<Long, PendingMemoryOperands> memoryOperands;
     private DynamicInstruction pendingIssue;
     private BranchCheckpoint checkpoint;
+    /** A branch whose EX ended last cycle; its outcome is applied (release or flush) at the start of the next cycle. */
+    private ReservationStation pendingResolve;
     private List<String> events;
     /** Stores whose memory access finished; they write their result (and free the buffer) the next cycle. */
     private final List<DynamicInstruction> storeWrites = new ArrayList<>();
@@ -38,7 +40,7 @@ public final class TomasuloEngine implements SimulationEngine {
         memoryOperands = new LinkedHashMap<>();
         storeWrites.clear();
         events = new ArrayList<>();
-        pendingIssue = null; checkpoint = null;
+        pendingIssue = null; checkpoint = null; pendingResolve = null;
         addStations(StationType.ADD, "A", config.addStationCount());
         addStations(StationType.MULTIPLY, "M", config.mulStationCount());
         addStations(StationType.INTEGER, "I", config.integerStationCount());
@@ -55,7 +57,7 @@ public final class TomasuloEngine implements SimulationEngine {
     @Override public boolean isFinished() {
         requireInitialized();
         return pendingIssue == null && !program.hasInstructionAt(branches.getNextInstructionIndex())
-                && branches.getInFlight().isEmpty() && checkpoint == null && bus.empty() && storeWrites.isEmpty()
+                && branches.getInFlight().isEmpty() && checkpoint == null && pendingResolve == null && bus.empty() && storeWrites.isEmpty()
                 && !memory.hasPendingRequests() && memoryOperands.isEmpty()
                 && stations.stream().allMatch(s -> s.status == StationStatus.FREE);
     }
@@ -67,11 +69,18 @@ public final class TomasuloEngine implements SimulationEngine {
         if (isFinished()) return;
         cycle++;
         events = new ArrayList<>();
+        // A branch decides in the cycle after its EX ends (same rule for release and flush),
+        // before execution, so released instructions can start EX in this very cycle.
+        if (pendingResolve != null) {
+            ReservationStation branch = pendingResolve;
+            pendingResolve = null;
+            resolveBranch(branch);
+        }
         // Execute before broadcasting: a result written in this cycle cannot start a dependent EX yet.
         List<ReservationStation> resolved = executeStations();
         prepareMemory();
         advanceMemory();
-        for (ReservationStation station : resolved) resolveBranch(station);
+        if (!resolved.isEmpty()) pendingResolve = resolved.get(0);
         ReservationStation releasedByWriteBack = writeResult();
         writeStores();
         // Issue last, but do not reuse a station released by this cycle's CDB.

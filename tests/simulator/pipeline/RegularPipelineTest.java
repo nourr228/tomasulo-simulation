@@ -122,7 +122,7 @@ public class RegularPipelineTest {
         equal(1, p.getMispredictions());
         equal("10", p.getPredictionBits());
         row(p, 1, 2, "IF Stall ID EX MEM WB");   // waits for R1 (forwarded after ADDI's EX)
-        row(p, 2, 5, "IF ID EX MEM WB");     // fetched the cycle after the branch was resolved
+        row(p, 2, 6, "IF ID EX MEM WB");     // branch computed in ID (cycle 4), decided in cycle 5, correct fetch in cycle 6
     }
 
     /** The loop from the project description: 4 iterations, last branch mispredicted. */
@@ -345,10 +345,12 @@ public class RegularPipelineTest {
                 END: ADDI R3, R0, #6
                 """);
         equal(RegularPipeline.BranchPrediction.PREDICT_NOT_TAKEN, taken.getBranchPrediction());
-        row(taken, 1, 2, "IF Stall ID EX MEM WB");   // waits in IF for R1, resolved at the end of ID (cycle 4)
-        row(taken, 2, 4, "IF");                      // fall-through fetched during the branch's ID ...
+        row(taken, 1, 2, "IF Stall ID EX MEM WB");   // waits in IF for R1; outcome computed in ID (cycle 4), decided in cycle 5
+        row(taken, 2, 4, "IF ID");                   // fall-through fetched during the branch's ID, flushed when the decision is applied ...
         check(taken.getRows().get(2).isFlushed(), "fall-through instruction is flushed");
-        row(taken, 3, 5, "IF ID EX MEM WB");         // ... and the target is fetched in the next cycle
+        row(taken, 3, 5, "IF");                      // the next one is fetched while the decision is applied (cycle 5) ...
+        check(taken.getRows().get(3).isFlushed(), "second wrong-path instruction is flushed");
+        row(taken, 4, 6, "IF ID EX MEM WB");         // ... and the target is fetched after the decision (cycle 6)
         equal(1, taken.getMispredictions());
         equal(0L, taken.getRegisters().getInt(2));
         equal(6L, taken.getRegisters().getInt(3));

@@ -64,8 +64,8 @@ There are two prediction modes (`RegularPipeline.BranchPrediction`), chosen with
 constructor. `Main.BRANCH_PREDICTION` selects the mode for a run:
 
 - `PREDICT_NOT_TAKEN`: every branch is predicted not taken, so fetch always continues with the next
-  instruction. The outcome is known at the end of ID. A taken branch flushes the one instruction
-  fetched during its ID, and the target is fetched in the next cycle (1 cycle penalty). A not-taken
+  instruction. The outcome is computed in ID and applied one cycle later. A taken branch flushes the
+  two instructions fetched in those two cycles, and the target is fetched after that (2 cycle penalty). A not-taken
   branch costs nothing. The 2-bit bits are not used.
 - `TWO_BIT_DYNAMIC` (the default of the 4-argument constructor): the 2-bit predictor described below.
 
@@ -74,7 +74,8 @@ constructor. `Main.BRANCH_PREDICTION` selects the mode for a run:
 - The prediction is made when the branch is fetched (IF). If the prediction is taken, the next fetch
   comes from the branch target.
 - The branch compares its registers in ID, using forwarding. If an operand is not ready, the branch
-  waits in IF, as in Practice Assignment 2 (C). The outcome is known at the end of ID.
+  waits in IF, as in Practice Assignment 2 (C). The outcome is computed in ID and applied (bits updated, flush if wrong) at the end of the next cycle,
+  the same rule as the Tomasulo engine.
 - The bits are then updated using the lecture's 2-bit state diagram (slide 78). It is not a plain
   counter:
 
@@ -86,9 +87,9 @@ constructor. `Main.BRANCH_PREDICTION` selects the mode for a run:
   | `00` (predict not taken) | `01` | `00` |
 - A branch with a latency above 1 is still resolved in ID; its latency only sets how long it uses the
   integer unit in EX.
-- **Wrong prediction:** the one instruction fetched in the branch's ID cycle is flushed (it is shown
-  in the table with the note "flushed"). The correct instruction is fetched in the next cycle, so the
-  penalty is 1 cycle.
+- **Wrong prediction:** the instructions fetched in the branch's ID cycle and in the following cycle are
+  flushed (shown in the table with the note "flushed"). The correct instruction is fetched in the cycle
+  after the decision, so the penalty is 2 cycles. A correct prediction costs nothing.
 
 Note: M4's `BranchPredictor` starts at `01` and uses a plain saturating counter. The pipeline keeps its
 own prediction bits so it can start at `11` and follow the lecture's diagram.

@@ -26,10 +26,10 @@ import simulator.operations.Operations;
  *    the MEM stage in the same cycle, the older one goes first and the younger one stalls.
  *  - WAW hazards: an instruction cannot enter EX while an older instruction that writes the
  *    same register is still in EX (so registers are always written in program order).
- *  - Branches are resolved at the end of ID. They are predicted either with a 2-bit predictor
+ *  - Branches compare in ID; the outcome is applied one cycle later (like the Tomasulo engine). They are predicted either with a 2-bit predictor
  *    (starts at 11 = taken) that follows the lecture's state diagram (slide 78), or always as
  *    "not taken" (see BranchPrediction).
- *    A wrong prediction flushes the one wrongly fetched instruction (1 cycle penalty).
+ *    A wrong prediction flushes the two wrongly fetched instructions (2 cycle penalty).
  *  - Every instruction type has its own EX latency, entered by the user (PipelineConfig).
  *  - Loads/stores use the data cache from M2 (MemorySystem); their MEM stage lasts
  *    hit latency (+ miss penalty on a miss).
@@ -63,7 +63,7 @@ public class RegularPipeline {
     private long nextSequence = 0;
     private boolean finished = false;
 
-    /** How branches are predicted when they are fetched. Either way, the outcome is known at the end of ID. */
+    /** How branches are predicted when they are fetched. Either way, the outcome is computed in ID and applied one cycle later. */
     public enum BranchPrediction {
         /** Dynamic 2-bit predictor, starting at 11, following the lecture's state diagram (project clarifications). */
         TWO_BIT_DYNAMIC,
@@ -76,7 +76,10 @@ public class RegularPipeline {
     // 2-bit branch predictor: 0 = 00, 1 = 01 (not taken), 2 = 10, 3 = 11 (taken). Starts at 11.
     // Only used in TWO_BIT_DYNAMIC mode.
     private int predictionBits = 3;
+    /** Branch that compared its registers in ID during this cycle. */
     private PipelineInstruction branchToResolve = null;
+    /** Branch whose outcome was computed last cycle; it is applied (predictor update, flush) at the end of this cycle. */
+    private PipelineInstruction pendingBranch = null;
 
     // Statistics
     private int completedCount = 0;
@@ -157,8 +160,17 @@ public class RegularPipeline {
 
         fetch();
 
-        // The branch outcome is known at the END of its ID cycle, after this cycle's fetch.
-        applyBranchResolution();
+        // The outcome computed in the branch's ID cycle is applied one cycle later (end of the next cycle),
+        // the same rule as Tomasulo: decide in the cycle after the branch finished. The wrong-path
+        // instructions fetched in both cycles are flushed; fetch restarts from the right address next cycle.
+        PipelineInstruction decided = pendingBranch;
+        pendingBranch = branchToResolve;
+        if (decided != null) {
+            applyBranchResolution(decided);
+            if (pendingBranch != null && pendingBranch.stage.equals(PipelineInstruction.FLUSHED)) {
+                pendingBranch = null;   // a younger branch on the wrong path never resolves
+            }
+        }
 
         // The data cache works for one cycle.
         tickMemory();
@@ -176,7 +188,7 @@ public class RegularPipeline {
         inFlight.clear();
         inFlight.addAll(stillInFlight);
 
-        if (inFlight.isEmpty() && !program.hasInstructionAt(pc)) {
+        if (inFlight.isEmpty() && pendingBranch == null && !program.hasInstructionAt(pc)) {
             finished = true;
         }
     }
@@ -407,12 +419,7 @@ public class RegularPipeline {
     }
 
     /** Updates the predictor with the real outcome and flushes the wrong path if needed. */
-    private void applyBranchResolution() {
-        if (branchToResolve == null) {
-            return;
-        }
-        PipelineInstruction branch = branchToResolve;
-
+    private void applyBranchResolution(PipelineInstruction branch) {
         if (branchPrediction == BranchPrediction.TWO_BIT_DYNAMIC) {
             predictionBits = nextPredictionBits(predictionBits, branch.actualTaken);
         }
@@ -422,7 +429,7 @@ public class RegularPipeline {
             return;
         }
 
-        // Misprediction: remove every younger instruction (only the one in IF can exist here).
+        // Misprediction: remove every younger instruction (the ones fetched in the branch's ID cycle and the cycle after).
         mispredictions++;
         branch.setNote("mispredicted, actually " + takenText(branch.actualTaken));
         List<PipelineInstruction> keep = new ArrayList<>();
