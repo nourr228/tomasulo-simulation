@@ -338,15 +338,18 @@ public final class SimulatorView extends JPanel {
         st.content(tableBox(stationTable));
         p.add(st, at(0, 2, 4, 1));
 
+        // Load: Slot, Busy, Instruction, Address, Value, Q base, Cache, Time, Status, Waiting for
+        // Store: Slot, Busy, Instruction, Address, Data, V, Q, Time, Status, Waiting for
         for (Ui.Table t : new Ui.Table[]{loadTable, storeTable}) {
-            t.badges(8).mono(2).dimWhen(r -> r[1].equals("0")).accentWhen(r -> r[1].equals("1") ? Theme.C_MEM : null);
+            t.widths(2, 2, 6, 3, 3, 3, 3, 2, 3, 8).badges(8).mono(2).dimWhen(r -> r[1].equals("0")).accentWhen(r -> r[1].equals("1") ? Theme.C_MEM : null);
         }
         Ui.Card lb = new Ui.Card("Load buffers", "Address clashes with older stores are detected at issue");
         lb.content(tableBox(loadTable));
         Ui.Card sb = new Ui.Card("Store buffers", "Stores write the cache in order once their data is ready");
         sb.content(tableBox(storeTable));
-        p.add(lb, at(0, 3, 2, 1));
-        p.add(sb, at(2, 3, 2, 1));
+        // Full width each (10 columns): side by side, the headers and values were cut off.
+        p.add(lb, at(0, 3, 4, 1));
+        p.add(sb, at(0, 4, 4, 1));
         return pageScroll(p);
     }
 
@@ -697,7 +700,8 @@ public final class SimulatorView extends JPanel {
     }
 
     private Ui.Grid bufferGrid(Snapshot s, boolean load) {
-        Ui.Grid g = Ui.Grid.of("Slot", "Busy", "Instruction", "Address", load ? "Value" : "Data", "Q base", load ? "Cache" : "Q data", "Time", "Status", "Waiting for");
+        if (!load) return storeBufferGrid(s);
+        Ui.Grid g = Ui.Grid.of("Slot", "Busy", "Instruction", "Address", "Value", "Q base", "Cache", "Time", "Status", "Waiting for");
         int count = load ? setup.loadBuffers : setup.storeBuffers;
         List<MemorySystem.BufferEntry> entries = load ? s.tomasulo.loadBuffers() : s.tomasulo.storeBuffers();
         for (int i = 1; i <= count; i++) {
@@ -716,6 +720,32 @@ public final class SimulatorView extends JPanel {
                     d == null ? "-" : tag(d.base()), load ? cache : d == null ? "-" : tag(d.storeData()),
                     b.state() == MemorySystem.State.EXECUTING ? b.remainingCycles() : "-",
                     status, b.waitingReason() == null || b.waitingReason().isEmpty() ? "-" : b.waitingReason());
+        }
+        return g;
+    }
+
+    /**
+     * Store buffers, laid out like the lecture tables: Data = the register being stored,
+     * V = its value (once known), Q = the station that will produce it (while it is not known yet).
+     */
+    private Ui.Grid storeBufferGrid(Snapshot s) {
+        Ui.Grid g = Ui.Grid.of("Slot", "Busy", "Instruction", "Address", "Data", "V", "Q", "Time", "Status", "Waiting for");
+        List<MemorySystem.BufferEntry> entries = s.tomasulo.storeBuffers();
+        for (int i = 1; i <= setup.storeBuffers; i++) {
+            String slot = "S" + i;
+            MemorySystem.BufferEntry b = entries.stream().filter(e -> e.slot().equals(slot)).findFirst().orElse(null);
+            if (b == null) {
+                g.add(slot, 0, "-", "-", "-", "-", "-", "-", "FREE", "-");
+                continue;
+            }
+            SimulationState.MemoryDependencyView d = s.tomasulo.memoryDependencies().stream()
+                    .filter(e -> e.id() == b.sequence()).findFirst().orElse(null);
+            String v = b.storeValue() != null ? fmt(b.storeValue()) : d == null ? "-" : val(d.storeData());
+            String q = b.storeValue() != null || d == null ? "-" : tag(d.storeData());
+            g.add(slot, 1, b.instruction(), b.address() == null ? "-" : b.address(),
+                    b.instruction().getStoreValueRegister(), v, q,
+                    b.state() == MemorySystem.State.EXECUTING ? b.remainingCycles() : "-",
+                    "BUSY", b.waitingReason() == null || b.waitingReason().isEmpty() ? "-" : b.waitingReason());
         }
         return g;
     }

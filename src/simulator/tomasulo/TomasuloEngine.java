@@ -152,7 +152,11 @@ public final class TomasuloEngine implements SimulationEngine {
             Operand first = inst.getOpcode() == Opcode.LUI
                     ? new Operand(MemoryValue.ofLong(0), null)
                     : registers.capture(inst.getSource1());
-            station.allocate(task, first, registers.capture(inst.getSource2()),
+            // ADDI, SUBI, ANDI, DSLL, LUI, ...: the immediate is stored in Vk (always ready, no Qk).
+            Operand second = inst.getOpcode().isIntegerImmediate()
+                    ? new Operand(MemoryValue.ofLong(inst.getImmediate()), null)
+                    : registers.capture(inst.getSource2());
+            station.allocate(task, first, second,
                     config.latency(inst.getOpcode()));
             task.station = station.name;
             if (inst.isBranch()) checkpoint = new BranchCheckpoint(task.id, registers);

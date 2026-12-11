@@ -43,13 +43,13 @@ public final class SimulationRunner {
         TomasuloEngine engine = new TomasuloEngine();
         try {
             engine.initialize(setup.program, setup.tomasuloConfig());
-            list.add(tomasuloSnapshot(engine));
+            list.add(tomasuloSnapshot(engine, null));
             long recorded = 0;
             while (!engine.isFinished()) {
                 error = limitReached((int) engine.getCurrentCycle(), recorded);
                 if (error != null) break;
                 engine.nextCycle();
-                Snapshot snap = tomasuloSnapshot(engine);
+                Snapshot snap = tomasuloSnapshot(engine, list.get(list.size() - 1));
                 list.add(snap);
                 recorded += snap.rows.size();
                 progress.accept((int) engine.getCurrentCycle());
@@ -75,22 +75,27 @@ public final class SimulationRunner {
         return null;
     }
 
-    private static Snapshot tomasuloSnapshot(TomasuloEngine engine) {
+    /**
+     * @param prev the previous cycle's snapshot (null for cycle 0). As in the lecture tables, a register
+     *             written by this cycle's CDB broadcast shows Qi = "0" for this cycle only, then "-" again.
+     */
+    private static Snapshot tomasuloSnapshot(TomasuloEngine engine, Snapshot prev) {
         SimulationState s = engine.getState();
         Snapshot snap = new Snapshot();
         snap.tomasulo = s;
         snap.cycle = (int) s.cycle();
         snap.finished = s.finished();
         snap.events = s.events();
+        String writer = s.broadcast() == null ? null : s.broadcast().station();
         for (SimulationState.RegisterView r : s.integerRegisters()) {
             int n = r.register().number();
             snap.intValues[n] = r.value().asLong();
-            snap.intQi[n] = r.qi();
+            snap.intQi[n] = justWritten(r, writer, prev == null ? null : prev.intQi[n]) ? "0" : r.qi();
         }
         for (SimulationState.RegisterView r : s.floatingRegisters()) {
             int n = r.register().number();
             snap.fpValues[n] = r.value().asDouble();
-            snap.fpQi[n] = r.qi();
+            snap.fpQi[n] = justWritten(r, writer, prev == null ? null : prev.fpQi[n]) ? "0" : r.qi();
         }
         snap.memory = engine.getMemoryBytes(0, SimSetup.MEMORY_SIZE);
         snap.cacheLines = s.cacheLines();
@@ -124,6 +129,11 @@ public final class SimulationRunner {
         }
         snap.rows = rows;
         return snap;
+    }
+
+    /** True when the register was waiting for the station that writes on the CDB in this cycle and now holds its value. */
+    private static boolean justWritten(SimulationState.RegisterView r, String writer, String previousQi) {
+        return writer != null && r.producerId() == null && writer.equals(previousQi);
     }
 
     /**

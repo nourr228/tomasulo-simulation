@@ -690,6 +690,23 @@ public final class Ui {
             for (int i = 0; i < weights.length; i++) getColumnModel().getColumn(i).setPreferredWidth(weights[i] * 20);
         }
 
+        /** With weights, split the table's whole width by them (Swing would add the extra width almost evenly). */
+        @Override public void doLayout() {
+            int n = getColumnModel().getColumnCount();
+            if (weights == null || n != weights.length || getTableHeader().getResizingColumn() != null) {
+                super.doLayout();
+                return;
+            }
+            int total = 0;
+            for (int w : weights) total += w;
+            int width = getWidth(), used = 0;
+            for (int i = 0; i < n; i++) {
+                int w = i == n - 1 ? width - used : width * weights[i] / total;
+                getColumnModel().getColumn(i).setWidth(w);
+                used += w;
+            }
+        }
+
         public Table badges(int... cols) { for (int c : cols) badgeColumns.add(c); return this; }
         public Table mono(int... cols) { for (int c : cols) monoColumns.add(c); return this; }
         public Table dimWhen(Function<String[], Boolean> f) { dimRow = f; return this; }
